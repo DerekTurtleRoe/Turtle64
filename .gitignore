@@ -1,8 +1,6 @@
 /target
 # Locally supplied game dumps must not be committed
 /dumps/
-# Locally supplied private reference checkout
-/docs/
 
 # IDE/editor
 .vscode/

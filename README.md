@@ -72,7 +72,7 @@ limitations below before converting or patching.
   six-word checksum, are not calculated. iQue and HW1 check codes are also
   unsupported. See [CIC-NUS](https://n64brew.dev/wiki/CIC-NUS).
 - **iQue Player & Aleck64 Arcade support**: automatic detection of the
-  prepended 32-byte container header on iQue dumps (safely parsed and
+  32-byte .CMD on iQue dumps (safely parsed and
   noted), a dedicated **iQue** tab (experimental), Aleck64
   arcade game pak category (`'Z'`), and identification of Aleck64 arcade
   IPL3s such as `CIC-NUS-5101`. **Note:** the `'C'` (China)
@@ -103,13 +103,13 @@ limitations below before converting or patching.
   (and `sk.bin` given your SK key/IV). Optionally decompress a SHA-1-matching
   SA2 raw DEFLATE stream to a separate file, capped at 64 MiB. The decompressed
   output is not separately verified. Single-file CDN ZIP archives can be
-  opened directly (without extracting their member); the ZIP must contain one
+  opened directly (without extracting their files); the ZIP must contain one
   nonempty file of at most 64 MiB uncompressed. Decrypted non-ROM apps default
   to `.bin`. A read-only NAND inspector accepts a
   64 MiB NAND data-area image, validates BBFS filesystem copies and FAT chains,
   and reports files without extracting or modifying them. BBFL linked filesystems
   are not supported; spare-area ECC can be compared through the library helper,
-  but correction/repair is not implemented. No real NAND image was supplied for
+  but correction/repair is not implemented. No real NAND image was dumped or used for
   validation, so this inspection is structural and does not establish authenticity.
   Layouts per the iQueBrew CMD, Ticket, SKSA, Recrypt.sys
   and Virage2 pages, cross-checked against jbop1626/iquecrypt,
@@ -333,7 +333,7 @@ The `.deb`/`.rpm` metadata (dependencies, installed files, icons, desktop entry)
 
 Turtle64 is built and tested on FreeBSD (required) plus OpenBSD and NetBSD (best effort) by
 `.github/workflows/bsd.yml` using VMs. It builds from source with a current Rust toolchain; settings and the
-log live under `~/.config/turtle64`. No prebuilt BSD binaries are released.
+log live under `~/.config/turtle64`. No prebuilt BSD binaries are released (yet).
 
 ## Running
 

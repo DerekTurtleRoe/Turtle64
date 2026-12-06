@@ -761,13 +761,27 @@ impl Turtle64App {
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    disconnected = self.batch_records.len() < job.total;
+                    disconnected = true;
                     break;
                 }
             }
         }
-        if disconnected {
-            let message = format!("Batch stopped unexpectedly after {} of {} files.", self.batch_records.len(), job.total);
+        let (done, total) = (self.batch_records.len(), job.total);
+        if done >= total {
+            let verb = match self.batch_action {
+                BatchAction::ExportInfo | BatchAction::Verify => "processed",
+                BatchAction::Convert | BatchAction::ConvertAndExportInfo => "converted",
+            };
+            self.batch_status =
+                Some(format!("✅ Batch complete: {} {verb}, {} failed", total - self.batch_error_count, self.batch_error_count));
+            self.batch_job = None;
+        } else if disconnected && job.is_cancelled() {
+            let message = format!("⏹ Batch stopped: {done} of {total} files processed, {} failed.", self.batch_error_count);
+            self.batch_log.push(message.clone());
+            self.batch_status = Some(message);
+            self.batch_job = None;
+        } else if disconnected {
+            let message = format!("Batch stopped unexpectedly after {done} of {total} files.");
             crate::logging::error(&message);
             self.batch_log.push(format!("❌ {message}"));
             self.batch_status = Some(message);

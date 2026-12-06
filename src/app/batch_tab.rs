@@ -149,7 +149,6 @@ impl Turtle64App {
 
         ui.add_space(8.0);
 
-        let mut clear_job = false;
         if let Some(job) = &self.batch_job {
             let completed = self.batch_records.len();
             let total = job.total.max(1);
@@ -163,25 +162,24 @@ impl Turtle64App {
                 String::new()
             };
             ui.add(egui::ProgressBar::new(fraction).text(format!("{completed} / {total}{eta}")).animate(true));
-            if completed >= job.total {
-                let verb = match self.batch_action {
-                    BatchAction::ExportInfo | BatchAction::Verify => "processed",
-                    BatchAction::Convert | BatchAction::ConvertAndExportInfo => "converted",
-                };
-                ui.colored_label(
-                    crate::theme::good(),
-                    format!("✅ Batch complete: {} {verb}, {} failed", job.total - self.batch_error_count, self.batch_error_count),
-                );
-                clear_job = true;
+            if job.is_cancelled() {
+                ui.weak("Stopping — waiting for files already in progress to finish…");
+            } else if ui
+                .button("⏹ Stop")
+                .on_hover_text("Stops after the files currently being processed. Outputs already written are kept.")
+                .clicked()
+            {
+                job.cancel();
             }
-        }
-        if clear_job {
-            self.batch_job = None;
         }
 
         ui.separator();
         if let Some(status) = &self.batch_status {
-            ui.label(status);
+            if status.starts_with('✅') {
+                ui.colored_label(crate::theme::good(), status);
+            } else {
+                ui.label(status);
+            }
         }
         self.ui_batch_summary(ui, running);
         ui.label("Log:");

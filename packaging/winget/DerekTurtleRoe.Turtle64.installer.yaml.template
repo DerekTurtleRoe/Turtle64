@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+PackageIdentifier: @PACKAGE_ID@
+PackageVersion: @VERSION@
+InstallerType: inno
+Scope: user
+UpgradeBehavior: install
+InstallModes:
+- interactive
+- silent
+- silentWithProgress
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/derekturtleroe/Turtle64/releases/download/@TAG@/turtle64-windows-x86_64-setup.exe
+  InstallerSha256: @SHA256@
+ManifestType: installer
+ManifestVersion: 1.6.0

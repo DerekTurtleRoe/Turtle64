@@ -13,9 +13,9 @@ const CHECK_CODE_NOTE: &str = "The 'check code' is commonly called CRC1/CRC2 or 
 
 fn sev_color(s: Severity) -> egui::Color32 {
     match s {
-        Severity::Good => egui::Color32::LIGHT_GREEN,
-        Severity::Warn => egui::Color32::YELLOW,
-        Severity::Bad => egui::Color32::LIGHT_RED,
+        Severity::Good => crate::theme::good(),
+        Severity::Warn => crate::theme::warn(),
+        Severity::Bad => crate::theme::bad(),
         Severity::Unknown => egui::Color32::GRAY,
     }
 }
@@ -25,7 +25,7 @@ impl Turtle64App {
     fn ui_metadata(&mut self, ui: &mut egui::Ui, rom: &crate::rom::RomInfo) {
         let Some(m) = &rom.metadata else {
             if rom.header.as_ref().and_then(|h| h.homebrew.as_ref()).is_some_and(|h| h.has_metadata) {
-                ui.colored_label(egui::Color32::YELLOW, "The header flags embedded metadata, but no readable metadata ZIP was found.");
+                ui.colored_label(crate::theme::warn(), "The header flags embedded metadata, but no readable metadata ZIP was found.");
             } else {
                 ui.weak("No ROM metadata found (no .meta file beside the ROM and no embedded ZIP).");
             }
@@ -80,12 +80,12 @@ impl Turtle64App {
                     if m.has_entry(&file) {
                         ui.label(format!("{label}: {file}"));
                     } else {
-                        ui.colored_label(egui::Color32::LIGHT_RED, format!("{label}: {file} (missing from ZIP)"));
+                        ui.colored_label(crate::theme::bad(), format!("{label}: {file} (missing from ZIP)"));
                     }
                 }
             }
             for w in &m.warnings {
-                ui.colored_label(egui::Color32::YELLOW, format!("⚠ {w}"));
+                ui.colored_label(crate::theme::warn(), format!("⚠ {w}"));
             }
             ui.add_space(4.0);
             ui.collapsing(format!("Files in metadata ZIP ({})", m.entries.len()), |ui| {
@@ -107,6 +107,30 @@ impl Turtle64App {
 
 impl Turtle64App {
     pub(super) fn ui_single(&mut self, ui: &mut egui::Ui) {
+        let before = self.single_inspection_mode;
+        ui.add_enabled_ui(self.patched_rom.is_none(), |ui| {
+            ui.horizontal(|ui| {
+                ui.label("Inspection mode:");
+                egui::ComboBox::from_id_salt("inspection_mode").selected_text(self.single_inspection_mode.label()).show_ui(ui, |ui| {
+                    use crate::rom::InspectionMode;
+                    for mode in [
+                        InspectionMode::Auto,
+                        InspectionMode::Firmware,
+                        InspectionMode::BigEndian,
+                        InspectionMode::ByteSwapped,
+                        InspectionMode::LittleEndian,
+                    ] {
+                        ui.selectable_value(&mut self.single_inspection_mode, mode, mode.label());
+                    }
+                });
+            });
+        });
+        if self.patched_rom.is_some() {
+            ui.weak("Save or discard the working patch before changing inspection mode.");
+        }
+        if before != self.single_inspection_mode {
+            self.reload_single_rom();
+        }
         ui.horizontal(|ui| {
             if ui.button("📂 Open ROM…").clicked() {
                 self.open_rom_dialog();
@@ -120,15 +144,18 @@ impl Turtle64App {
         });
 
         if ui
-            .checkbox(
-                &mut self.single_use_native_hashes,
-                "Don't convert to big-endian when checking ROM info (show native-order hashes too)",
+            .add_enabled(
+                self.patched_rom.is_none(),
+                egui::Checkbox::new(
+                    &mut self.single_use_native_hashes,
+                    "Don't convert to big-endian when checking ROM info (show native-order hashes too)",
+                ),
             )
             .changed()
         {
             self.reload_single_rom();
         }
-        if self.single_use_native_hashes {
+        if self.single_use_native_hashes && self.single_rom.as_ref().is_none_or(|r| !r.unclassified) {
             ui.weak(
                 "Header fields, CIC detection, and check code (CRC1/CRC2) always use the normalized big-endian form (required to be meaningful); \
                  only the extra CRC32/MD5/SHA-1/FNV-1a/xxHash set below reflects the ROM's original, native byte order.",
@@ -136,11 +163,11 @@ impl Turtle64App {
         }
 
         if let Some(status) = &self.single_status {
-            ui.colored_label(egui::Color32::LIGHT_GREEN, status);
+            ui.colored_label(crate::theme::good(), status);
         }
 
         if let Some(err) = &self.single_error {
-            ui.colored_label(egui::Color32::LIGHT_RED, err);
+            ui.colored_label(crate::theme::bad(), err);
         }
 
         let Some(rom) = self.single_rom.clone() else {
@@ -150,6 +177,46 @@ impl Turtle64App {
             });
             return;
         };
+
+        if rom.unclassified {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.heading("Firmware / unclassified image — read-only");
+                ui.weak(
+                    "Not identified as a game or firmware. Game-specific checksum, DAT verification and dump confidence are not assessed.",
+                );
+                ui.label(format!("Exact file size: {} bytes", rom.file_size));
+                ui.label(format!("Possible byte order: {} (tentative)", rom.detected_format.label()));
+                if let Some(h) = &rom.header {
+                    ui.label(format!(
+                        "Tentative header: title {:?}; game code {}{}; region {}; version {:02X}",
+                        h.game_title, h.category_code, h.unique_code, h.destination_code, h.rom_version
+                    ));
+                } else {
+                    ui.weak("No header interpreted: the image is too small or its byte order is unknown.");
+                }
+                ui.separator();
+                ui.heading("Exact whole-file hashes (no normalization)");
+                egui::Grid::new("raw_image_hashes").num_columns(2).striped(true).show(ui, |ui| {
+                    ui.strong("CRC32");
+                    ui.label(format!("{:08X}", rom.raw_file_hashes.crc32));
+                    ui.end_row();
+                    ui.strong("MD5");
+                    ui.label(&rom.raw_file_hashes.md5);
+                    ui.end_row();
+                    ui.strong("SHA-1");
+                    ui.label(&rom.raw_file_hashes.sha1);
+                    ui.end_row();
+                    ui.strong("FNV-1a (64)");
+                    ui.label(format!("{:016X}", rom.raw_file_hashes.fnv1a64));
+                    ui.end_row();
+                    ui.strong("XXH64");
+                    ui.label(format!("{:016X}", rom.raw_file_hashes.xxh64));
+                    ui.end_row();
+                });
+                ui.weak("To convert or patch, explicitly select a ROM byte order above. Doing so does not prove that the file is a ROM.");
+            });
+            return;
+        }
 
         egui::ScrollArea::vertical().show(ui, |ui| {
             let assessment = confidence::assess(&rom);
@@ -162,7 +229,7 @@ impl Turtle64App {
                 ui.label(rom.detected_format.label());
                 ui.end_row();
 
-                ui.strong("CIC boot chip");
+                ui.strong("CIC / IPL3 compatibility");
                 ui.label(rom.cic.label());
                 ui.end_row();
             });
@@ -197,9 +264,9 @@ impl Turtle64App {
 
                         ui.strong("Boot address (entry point)");
                         ui.label(format!(
-                            "0x{:08X} (effective after IPL3: 0x{:08X})",
+                            "0x{:08X} (effective after IPL3: {})",
                             header.boot_address,
-                            header.effective_boot_address(&rom.cic)
+                            header.effective_boot_address(&rom.cic, &rom.be_data).map(|address| format!("0x{address:08X}")).unwrap_or_else(|| "Unknown".to_string())
                         ));
                         ui.end_row();
 
@@ -286,13 +353,16 @@ impl Turtle64App {
 
                 self.ui_metadata(ui, &rom);
             } else {
-                ui.colored_label(egui::Color32::LIGHT_RED, "ROM too small to contain a valid header.");
+                ui.colored_label(crate::theme::bad(), "ROM too small to contain a valid header.");
             }
 
             ui.add_space(8.0);
             ui.separator();
 
-            egui::CollapsingHeader::new("🔢 Checksums & Hashes").default_open(true).show(ui, |ui| {
+            egui::CollapsingHeader::new("🔢 Checksums & Hashes (normalized ROM payload)").default_open(true).show(ui, |ui| {
+                if rom.detected_format == RomFormat::BigEndian && !rom.has_ique_header {
+                    ui.weak("For this file, the normalized ROM payload is also the exact whole file.");
+                }
                 egui::Grid::new("checksum_grid").num_columns(2).striped(true).show(ui, |ui| {
                     ui.strong("Calculated check code").on_hover_text(CHECK_CODE_NOTE);
                     match (rom.calculated_crc1, rom.calculated_crc2) {
@@ -306,7 +376,7 @@ impl Turtle64App {
                             ui.colored_label(color, format!("0x{:08X} / 0x{:08X} {}", c1, c2, status));
                         }
                         _ => {
-                            ui.weak("Unable to calculate (unrecognized CIC or truncated ROM)");
+                            ui.weak("Unable to calculate (unknown or unsupported IPL3, or truncated ROM)");
                         }
                     }
                     ui.end_row();
@@ -331,9 +401,26 @@ impl Turtle64App {
                 });
             });
 
+            if rom.has_ique_header || (rom.detected_format != RomFormat::BigEndian && rom.native_hashes.is_none()) {
+                egui::CollapsingHeader::new("Exact whole-file hashes (no normalization)").default_open(true).show(ui, |ui| {
+                    egui::Grid::new("raw_rom_hash_grid").num_columns(2).striped(true).show(ui, |ui| {
+                        let raw = &rom.raw_file_hashes;
+                        ui.strong("CRC32"); ui.label(format!("{:08X}", raw.crc32)); ui.end_row();
+                        ui.strong("MD5"); ui.label(&raw.md5); ui.end_row();
+                        ui.strong("SHA-1"); ui.label(&raw.sha1); ui.end_row();
+                        ui.strong("FNV-1a (64)"); ui.label(format!("{:016X}", raw.fnv1a64)); ui.end_row();
+                        ui.strong("XXH64"); ui.label(format!("{:016X}", raw.xxh64)); ui.end_row();
+                    });
+                });
+            }
             if let Some(native) = &rom.native_hashes {
                 ui.add_space(4.0);
-                egui::CollapsingHeader::new("🔢 Native byte-order hashes (not converted to big-endian)").default_open(true).show(
+                let heading = if rom.has_ique_header {
+                    "🔢 Native byte-order ROM payload hashes (container header excluded)"
+                } else {
+                    "🔢 Native byte-order hashes (exact whole file)"
+                };
+                egui::CollapsingHeader::new(heading).default_open(true).show(
                     ui,
                     |ui| {
                         egui::Grid::new("native_hash_grid").num_columns(2).striped(true).show(ui, |ui| {
@@ -373,15 +460,16 @@ impl Turtle64App {
             ui.separator();
             egui::CollapsingHeader::new("🎯 Estimated dump confidence (educated guess only)").default_open(true).show(ui, |ui| {
                 let level_color = match assessment.level {
-                    ConfidenceLevel::VeryHigh | ConfidenceLevel::High => egui::Color32::LIGHT_GREEN,
-                    ConfidenceLevel::Medium => egui::Color32::YELLOW,
-                    ConfidenceLevel::Low | ConfidenceLevel::VeryLow => egui::Color32::LIGHT_RED,
+                    ConfidenceLevel::Unknown => ui.visuals().weak_text_color(),
+                    ConfidenceLevel::VeryHigh | ConfidenceLevel::High => crate::theme::good(),
+                    ConfidenceLevel::Medium => crate::theme::warn(),
+                    ConfidenceLevel::Low | ConfidenceLevel::VeryLow => crate::theme::bad(),
                 };
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new(assessment.level.label()).strong().size(18.0).color(level_color));
                     ui.weak(format!("(rough score {:.0}%)", assessment.score * 100.0));
                 });
-                ui.colored_label(egui::Color32::YELLOW, format!("⚠ {}", confidence::DISCLAIMER));
+                ui.colored_label(crate::theme::warn(), format!("⚠ {}", confidence::DISCLAIMER));
                 ui.add_space(4.0);
                 egui::Grid::new("confidence_grid").num_columns(2).striped(true).show(ui, |ui| {
                     for c in &assessment.checks {
@@ -442,100 +530,7 @@ impl Turtle64App {
 
             ui.add_space(12.0);
             ui.separator();
-            ui.heading("🚀 IPL3 Boot Code");
-            ui.label(format!("Detected CIC: {} — IPL3 spans ROM offset 0x40-0x1000 (0xFC0 bytes)", rom.cic.label()));
-
-            ui.horizontal(|ui| {
-                if ui.button("📤 Dump IPL3 to file…").clicked() {
-                    self.dump_ipl3_dialog();
-                }
-                ui.label(format!("Bootcodes folder: {}", crate::bootcode::bootcodes_dir().display()));
-                if ui.button("🔄 Refresh list").clicked() {
-                    self.refresh_bootcode_list();
-                }
-            });
-
-            ui.horizontal(|ui| {
-                ui.label("Available dumped IPL3s:");
-                let selected_label = self
-                    .selected_bootcode
-                    .as_ref()
-                    .and_then(|p| p.file_name())
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_else(|| "(none selected)".to_string());
-                egui::ComboBox::from_id_salt("bootcode_select").selected_text(selected_label).show_ui(ui, |ui| {
-                    for path in self.bootcode_list.clone() {
-                        let label = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.display().to_string());
-                        ui.selectable_value(&mut self.selected_bootcode, Some(path), label);
-                    }
-                });
-            });
-            ui.weak("libdragon_r1.bin .. libdragon_r8.bin (all 8 libdragon open-source IPL3 revisions) are bundled and seeded into the bootcodes folder automatically.");
-            if self.bootcode_list.is_empty() {
-                ui.weak(format!(
-                    "No 0xFC0-byte IPL3 dumps found. Drop some into {} (any filename, must be exactly 4032 bytes).",
-                    crate::bootcode::bootcodes_dir().display()
-                ));
-            }
-
-            ui.checkbox(&mut self.fix_crc_on_patch, "Recalculate & rewrite header check code (CRC1/CRC2) for the new IPL3/CIC pairing");
-
-            ui.add_enabled_ui(self.selected_bootcode.is_some(), |ui| {
-                if ui.button("🔧 Patch selected IPL3 into this ROM").clicked() {
-                    self.patch_selected_bootcode();
-                }
-            });
-
-            if let Some(err) = &self.patch_error {
-                ui.colored_label(egui::Color32::LIGHT_RED, err);
-            }
-            if let Some(status) = &self.patch_status {
-                ui.colored_label(egui::Color32::LIGHT_GREEN, status);
-            }
-
-            if let Some(patched) = self.patched_rom.clone() {
-                egui::CollapsingHeader::new("🔍 Patched ROM preview").default_open(true).show(ui, |ui| {
-                    egui::Grid::new("patched_preview_grid").num_columns(2).striped(true).show(ui, |ui| {
-                        ui.strong("New CIC boot chip");
-                        ui.label(patched.cic.label());
-                        ui.end_row();
-
-                        ui.strong("New calculated check code").on_hover_text(CHECK_CODE_NOTE);
-                        match (patched.calculated_crc1, patched.calculated_crc2) {
-                            (Some(c1), Some(c2)) => {
-                                ui.label(format!("0x{:08X} / 0x{:08X}", c1, c2));
-                            }
-                            _ => {
-                                ui.weak("Unable to calculate (unrecognized CIC)");
-                            }
-                        }
-                        ui.end_row();
-
-                        if let Some(h) = &patched.header {
-                            ui.strong("Header check code (after patch)").on_hover_text(CHECK_CODE_NOTE);
-                            ui.label(format!("0x{:08X} / 0x{:08X}", h.crc1, h.crc2));
-                            ui.end_row();
-                        }
-
-                        ui.strong("Checksum matches header");
-                        match patched.checksum_valid {
-                            Some(true) => {
-                                ui.colored_label(egui::Color32::LIGHT_GREEN, "Yes ✅");
-                            }
-                            Some(false) => {
-                                ui.colored_label(egui::Color32::LIGHT_RED, "No ⚠");
-                            }
-                            None => {
-                                ui.weak("Unknown");
-                            }
-                        }
-                        ui.end_row();
-                    });
-                    if ui.button("💾 Save patched ROM As…").clicked() {
-                        self.save_patched_rom_dialog();
-                    }
-                });
-            }
+            ui.weak("Looking to patch the IPL3 boot code or edit the header (region, PI timings, version)? Use the 🩹 Patch tab.");
         });
     }
 }

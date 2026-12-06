@@ -1,0 +1,30 @@
+Single ROM|||ROM tunggal
+Patch|||Patch
+Compare|||Bandingkan
+Batch|||Massal
+64DD Disk|||Disk 64DD
+Log|||Log
+Settings|||Pengaturan
+About|||Tentang
+Appearance|||Tampilan
+Theme|||Tema
+System|||Sistem
+Light|||Terang
+Dark|||Gelap
+Color scheme|||Skema warna
+Custom accent color|||Warna aksen kustom
+Language|||Bahasa
+Automatic (system)|||Otomatis (sistem)
+Check GitHub for new releases on startup|||Periksa rilis baru di GitHub saat memulai
+Check now|||Periksa sekarang
+Filter by title, DAT name or path…|||Saring menurut judul, nama DAT, atau jalur…
+Show only flagged files|||Tampilkan hanya file yang ditandai
+Scan summary|||Ringkasan pemindaian
+Export combined file…|||Ekspor file gabungan…
+Export one file per ROM…|||Ekspor satu file per ROM…
+Refresh|||Segarkan
+Copy|||Salin
+Clear|||Bersihkan
+Errors only|||Hanya galat
+Custom|||Kustom
+Settings are saved automatically.|||Pengaturan disimpan secara otomatis.

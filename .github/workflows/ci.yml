@@ -66,3 +66,28 @@ jobs:
         run: cargo build --all-targets --verbose
       - name: Test
         run: cargo test --verbose
+
+  cli-only:
+    name: CLI-only build (no GUI)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build and test without the GUI (no system GUI libraries installed)
+        run: |
+          cargo build --no-default-features --bin turtle64-cli
+          cargo test --no-default-features --test cli
+
+  release-script:
+    name: Stable release script
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test with PowerShell 7
+        run: ./scripts/test-release-stable.ps1
+        shell: pwsh
+      - name: Test with Windows PowerShell
+        run: ./scripts/test-release-stable.ps1
+        shell: powershell

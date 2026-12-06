@@ -1,0 +1,82 @@
+name: BSD
+
+# Builds and tests Turtle64 inside FreeBSD, OpenBSD and NetBSD virtual machines.
+# FreeBSD is a required check. OpenBSD and NetBSD are best-effort: their packaged Rust
+# toolchains can lag behind the version the dependencies need, so a failure there is reported
+# but does not fail the workflow.
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+concurrency:
+  group: bsd-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  freebsd:
+    name: FreeBSD
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build & test on FreeBSD
+        uses: cross-platform-actions/action@v1.0.0
+        with:
+          operating_system: freebsd
+          version: "15.0"
+          shell: sh
+          run: |
+            set -e
+            sudo pkg install -y curl pkgconf ca_root_nss
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            . "$HOME/.cargo/env"
+            rustc --version
+            cargo build --locked --all-targets
+            cargo test --locked
+
+  openbsd:
+    name: OpenBSD (best effort)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build & test on OpenBSD
+        uses: cross-platform-actions/action@v1.0.0
+        with:
+          operating_system: openbsd
+          version: "7.8"
+          shell: sh
+          run: |
+            set -e
+            sudo pkg_add rust pkgconf
+            rustc --version
+            cargo build --locked --all-targets
+            cargo test --locked
+
+  netbsd:
+    name: NetBSD (best effort)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build & test on NetBSD
+        uses: cross-platform-actions/action@v1.0.0
+        with:
+          operating_system: netbsd
+          version: "10.1"
+          shell: sh
+          run: |
+            set -e
+            sudo pkgin -y install rust pkgconf mozilla-rootcerts-openssl
+            rustc --version
+            cargo build --locked --all-targets
+            cargo test --locked

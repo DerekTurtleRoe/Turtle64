@@ -1,8 +1,8 @@
 //! Strict ASCII / JIS X 0201 text decoding.
 //!
-//! Credit: per developer Jhynjhiruu, N64 / iQue / 64DD text fields only ever
-//! need ASCII and JIS X 0201 — Shift-JIS and GBK are neither needed nor used,
-//! so this module deliberately supports nothing beyond those two sets.
+//! ROM headers and 64DD MFS names use this single-byte decoder, following
+//! guidance from Jhynjhiruu. iQue CMD titles are handled separately by
+//! [`crate::cjk`].
 //!
 //! Mapping (single byte only):
 //! - `0x00..=0x7F` -> ASCII

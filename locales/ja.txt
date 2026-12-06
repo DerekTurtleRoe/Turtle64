@@ -1,0 +1,30 @@
+Single ROM|||単一ROM
+Patch|||パッチ
+Compare|||比較
+Batch|||一括処理
+64DD Disk|||64DDディスク
+Log|||ログ
+Settings|||設定
+About|||情報
+Appearance|||外観
+Theme|||テーマ
+System|||システム
+Light|||ライト
+Dark|||ダーク
+Color scheme|||カラースキーム
+Custom accent color|||カスタムアクセントカラー
+Language|||言語
+Automatic (system)|||自動（システム）
+Check GitHub for new releases on startup|||起動時にGitHubで新しいリリースを確認する
+Check now|||今すぐ確認
+Filter by title, DAT name or path…|||タイトル、DAT名、パスで絞り込み…
+Show only flagged files|||フラグ付きファイルのみ表示
+Scan summary|||スキャン概要
+Export combined file…|||結合ファイルをエクスポート…
+Export one file per ROM…|||ROMごとに1ファイルをエクスポート…
+Refresh|||更新
+Copy|||コピー
+Clear|||クリア
+Errors only|||エラーのみ
+Custom|||カスタム
+Settings are saved automatically.|||設定は自動的に保存されます。

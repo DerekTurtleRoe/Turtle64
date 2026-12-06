@@ -1,0 +1,30 @@
+Single ROM|||Einzelne ROM
+Patch|||Patch
+Compare|||Vergleichen
+Batch|||Stapel
+64DD Disk|||64DD-Disk
+Log|||Protokoll
+Settings|||Einstellungen
+About|||Über
+Appearance|||Darstellung
+Theme|||Design
+System|||System
+Light|||Hell
+Dark|||Dunkel
+Color scheme|||Farbschema
+Custom accent color|||Eigene Akzentfarbe
+Language|||Sprache
+Automatic (system)|||Automatisch (System)
+Check GitHub for new releases on startup|||Beim Start auf GitHub nach neuen Versionen suchen
+Check now|||Jetzt prüfen
+Filter by title, DAT name or path…|||Nach Titel, DAT-Name oder Pfad filtern…
+Show only flagged files|||Nur markierte Dateien anzeigen
+Scan summary|||Scan-Zusammenfassung
+Export combined file…|||Kombinierte Datei exportieren…
+Export one file per ROM…|||Eine Datei pro ROM exportieren…
+Refresh|||Aktualisieren
+Copy|||Kopieren
+Clear|||Leeren
+Errors only|||Nur Fehler
+Custom|||Benutzerdefiniert
+Settings are saved automatically.|||Einstellungen werden automatisch gespeichert.

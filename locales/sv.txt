@@ -1,0 +1,30 @@
+Single ROM|||Enskild ROM
+Patch|||Patch
+Compare|||Jämför
+Batch|||Batch
+64DD Disk|||64DD-disk
+Log|||Logg
+Settings|||Inställningar
+About|||Om
+Appearance|||Utseende
+Theme|||Tema
+System|||System
+Light|||Ljust
+Dark|||Mörkt
+Color scheme|||Färgschema
+Custom accent color|||Egen dekorfärg
+Language|||Språk
+Automatic (system)|||Automatiskt (system)
+Check GitHub for new releases on startup|||Sök efter nya versioner på GitHub vid start
+Check now|||Kontrollera nu
+Filter by title, DAT name or path…|||Filtrera efter titel, DAT-namn eller sökväg…
+Show only flagged files|||Visa endast flaggade filer
+Scan summary|||Skanningssammanfattning
+Export combined file…|||Exportera kombinerad fil…
+Export one file per ROM…|||Exportera en fil per ROM…
+Refresh|||Uppdatera
+Copy|||Kopiera
+Clear|||Rensa
+Errors only|||Endast fel
+Custom|||Anpassad
+Settings are saved automatically.|||Inställningarna sparas automatiskt.

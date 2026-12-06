@@ -7,11 +7,54 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) once it re
 
 ## [Unreleased]
 
+### Added
+
+- iQue decryption accepts one-file CDN ZIP archives directly and chooses the detected ROM byte-order extension or `.bin` for other plaintext. The iQue tab structurally decodes documented SKSA and game/manual content IDs while leaving undocumented app IDs opaque.
+- Added offline, read-only inspection of 64 MiB iQue NAND data images: validates BBFS copies and file-chain structure, and reports files without extracting or modifying NAND. BBFL linked filesystems and ECC repair remain unsupported.
+- Added CIC-5101 check-code calculation, sample-derived 5167/8303/8401/8501 IPL3 fingerprints, and tentative word-sum identification.
+- Added a guarded PowerShell script for preparing and publishing stable release tags.
+- Added a read-only firmware/unclassified image inspection mode with exact whole-file hashes, tentative header fields, safe handling of unknown or heuristic byte order, explicit ROM byte-order overrides, and clearly labeled batch/CLI output.
+- Marked cheat-code patching and the iQue tab as experimental.
+- **Cheat-code patching:** apply mapped GameShark, Action Replay and plain/encrypted Xplorer64 simple writes in the Patch tab. Requires an explicit game-specific RAM-to-ROM mapping; runtime-dependent codes are rejected. CRC1/CRC2 recalculation is available when supported.
+- **Command-line interface** (`turtle64-cli`): `info`, `hash`, `convert`, `verify`, `rename`, `patch`, `compare`, `formats`, with repeatable `--dat`, txt/csv/json output, per-ROM reports, progress/ETA, `--dry-run` and script-friendly exit codes. The GUI is now behind a default `gui` cargo feature, so the CLI builds without egui/GTK (`--no-default-features`); CI covers this.
+- **Windows installer** (Inno Setup, `packaging/windows/turtle64.iss`) with optional PATH entry for the CLI; built and attached to releases.
+- **winget** stable and nightly manifest templates and CI (render, `winget validate`, submit via wingetcreate). Nightly and stable installers have separate identities.
+- Scheduled nightly prereleases and validated tag-driven releases: versions before 1.0 are pre-alpha prereleases, and stable releases start at 1.0. macOS `.app`/`.dmg` builds remain available; Homebrew cask automation was removed.
+- `.deb`/`.rpm` and release archives now include the CLI.
+- **Settings tab** with theme customisation: System/Light/Dark mode, five preset colour schemes (Turtle, Ocean, Sunset, Grape, Mono) and a custom accent colour. Status colours (good/bad/warn) now adapt to light themes.
+- **Localisation** for 24 languages besides English (es, fr, de, it, pt, nl, pl, sv, da, nb, fi, cs, hu, ro, tr, ru, uk, el, ja, ko, zh-CN, zh-TW, vi, id) with automatic system-language detection. Covers tab names, the Settings tab and key Batch/Log controls; untranslated text falls back to English. CJK languages load a system CJK font when available.
+- **Colour emoji** rendered via epaint's `color_fonts` when a system colour emoji font is installed (Segoe UI Emoji, Apple Color Emoji, Noto Color Emoji).
+- Batch results **filter box with autocomplete** (egui `CompletionPopup`) matching title, DAT name or path.
+- DAT parsing now accepts files with a `<!DOCTYPE>` declaration or UTF-8 BOM (as shipped by No-Intro) and looks up the header without scanning every node.
+
+- Drag and drop: ROMs, folders (to Batch), No-Intro DAT files, iQue `.cmd` files and 64DD disk images can be dropped onto the window.
+- Settings persist between sessions (loaded DAT paths, re-validated at startup with missing files reported; recent folders and ROMs; hash/batch/format options; last tab) in the per-user app data folder.
+- Batch **Verify only** action and a scan summary ("142 verified, 3 bad dumps, 11 unknown") with a flagged-only filter and click-through to each file.
+- Export batch results as TXT, CSV or JSON, either as one combined file or one file per ROM (CSV is guarded against spreadsheet formula injection; existing per-ROM names receive a numeric suffix).
+- **Log** tab showing the application log live, with refresh, copy, clear and an errors-only filter.
+- CI: fuzz workflow (cargo-fuzz, every target), separate `.deb` and `.rpm` workflows, and a BSD workflow (FreeBSD required; OpenBSD and NetBSD best-effort).
+- Rename verified ROMs to their No-Intro names, with a dry-run preview; never overwrites existing files.
+- **Compare** tab: two ROMs side by side (header, check codes, hashes, byte-level difference) with differences highlighted.
+- Opt-in update check against GitHub Releases (off by default; nothing is downloaded or installed).
+- Crash/log file (`turtle64.log`) in the app data folder, including panic messages and backtraces.
+- **Patch** tab: IPL3 patching (moved from the Single ROM tab) plus editing of region, PI bus timings (RLS/PGS/PWD/LAT with arrow buttons or typed entry) and game version, following the N64brew ROM Header rules (reserved byte preserved; version locked for Advanced Homebrew headers).
+- `cargo-fuzz` targets (`fuzz/`) for the DAT, header, ROM Metadata ZIP, `.cmd`, iQue crypto and MFS parsers, plus a random-input robustness test in the normal test suite.
 - iQue decryption selects individual tickets from `ticket.sys` by content ID, rejects truncated or ambiguous arrays, reports truncated SKSA sections, and clarifies that matching metadata hashes does not verify signatures.
 - Decode iQue CMD title text with GBK preferred, following iQueTool's interpretation; glyph display depends on available fonts.
 - Optionally decompress SHA-1-matching SKSA SA2 raw DEFLATE payloads into a separate file, subject to a 64 MiB limit.
 
 ### Changed
+
+- Expanded getting-started, troubleshooting, contributor, and security-reporting guidance; clarified file handling and verification limits.
+- ECDH now rejects private scalars outside the sect233r1 group order and public points outside its prime-order subgroup.
+- Corrected 5101, 7102, and fingerprint-matched 8303 entry points, accounted for 5101's extended checksum region when patching, and labeled 64DD CIC inference and unsupported check codes accurately.
+- Batch conversions and reports now refuse to overwrite existing files, including source ROMs. Byte-swapped DAT matching works independently of the native-hash display option and retains entries with colliding CRC32 values.
+- Verified-ROM renaming now refuses destination races instead of potentially overwriting an existing file.
+- Fixed batch completion reporting so results are received before a job is marked complete, and reduced unnecessary UI repaints while it runs.
+- Batch scans now report inaccessible inputs instead of silently omitting them, and overlapping input paths are deduplicated.
+- Batch output now requires a selected folder when “write next to source” is disabled.
+- CLI comparison exit status now reflects differences in normalized ROM bytes rather than filenames.
+- Updated egui and eframe to 0.38 and refreshed Cargo dependencies; removed unused direct dependencies.
 
 - Advanced Homebrew controller bytes 0x01-0x03 are now decoded as the wiki's enumeration (Rumble / Controller / Transfer Pak) instead of a bitfield, which mislabelled Transfer Pak.
 

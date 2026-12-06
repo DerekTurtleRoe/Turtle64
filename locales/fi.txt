@@ -1,0 +1,30 @@
+Single ROM|||Yksittäinen ROM
+Patch|||Korjaus
+Compare|||Vertaa
+Batch|||Erä
+64DD Disk|||64DD-levy
+Log|||Loki
+Settings|||Asetukset
+About|||Tietoja
+Appearance|||Ulkoasu
+Theme|||Teema
+System|||Järjestelmä
+Light|||Vaalea
+Dark|||Tumma
+Color scheme|||Värimaailma
+Custom accent color|||Oma korostusväri
+Language|||Kieli
+Automatic (system)|||Automaattinen (järjestelmä)
+Check GitHub for new releases on startup|||Tarkista uudet julkaisut GitHubista käynnistyksen yhteydessä
+Check now|||Tarkista nyt
+Filter by title, DAT name or path…|||Suodata nimen, DAT-nimen tai polun mukaan…
+Show only flagged files|||Näytä vain merkityt tiedostot
+Scan summary|||Skannauksen yhteenveto
+Export combined file…|||Vie yhdistetty tiedosto…
+Export one file per ROM…|||Vie yksi tiedosto ROMia kohti…
+Refresh|||Päivitä
+Copy|||Kopioi
+Clear|||Tyhjennä
+Errors only|||Vain virheet
+Custom|||Oma
+Settings are saved automatically.|||Asetukset tallennetaan automaattisesti.

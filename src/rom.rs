@@ -8,12 +8,41 @@ use crate::header::{self, RomHeader};
 use crate::rom_format::{self, RomFormat};
 use std::path::{Path, PathBuf};
 
+/// Controls classification independently of the filename or extension.
+/// Explicit byte orders are user assumptions, not proof that the input is a ROM.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum InspectionMode {
+    #[default]
+    Auto,
+    Firmware,
+    BigEndian,
+    ByteSwapped,
+    LittleEndian,
+}
+
+impl InspectionMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "Automatic",
+            Self::Firmware => "Firmware / unknown (read-only)",
+            Self::BigEndian => "Treat as big-endian ROM",
+            Self::ByteSwapped => "Treat as byte-swapped ROM",
+            Self::LittleEndian => "Treat as little-endian ROM",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct RomInfo {
     pub path: PathBuf,
     pub detected_format: RomFormat,
     pub has_ique_header: bool,
     pub file_size: u64,
+    /// Exact original file, including any container header, when loaded from
+    /// disk. For `from_be_data`, these are hashes of the supplied buffer.
+    pub raw_file_hashes: RomHashes,
+    /// A read-only image, not established to be a normal cartridge ROM.
+    pub unclassified: bool,
     pub header: Option<RomHeader>,
     pub cic: Cic,
     pub calculated_crc1: Option<u32>,
@@ -23,12 +52,8 @@ pub struct RomInfo {
     pub hashes: RomHashes,
     /// CRC32/MD5/SHA-1 computed against the ROM's original, native on-disk
     /// byte order instead of the normalized big-endian representation.
-    /// Only populated when requested (the "don't convert to big-endian"
-    /// option) — useful for comparing against tools/checksums that hash a
-    /// ROM exactly as dumped. No-Intro/Redump verification always uses the
-    /// normalized `hashes` above, since that's the convention their DATs
-    /// are built against; these native-order hashes will never match a DAT
-    /// for a non-big-endian dump and are shown for reference only.
+    /// Only populated when requested for display. DAT verification separately
+    /// calculates the byte-swapped representation when required.
     pub native_hashes: Option<RomHashes>,
     pub verification: VerificationStatus,
     /// N64brew ROM Metadata (external `.meta` beside the ROM, or an embedded
@@ -45,19 +70,91 @@ impl RomInfo {
     /// (non-normalized) byte order for reference/comparison purposes; see
     /// `RomInfo::native_hashes`.
     pub fn load(path: &Path, dat: Option<&DatCollection>, include_native_hashes: bool) -> anyhow::Result<Self> {
+        Self::load_with_mode(path, dat, include_native_hashes, InspectionMode::Auto)
+    }
+
+    /// Loads a file using the requested classification. Auto mode treats
+    /// unknown and heuristic-only formats as read-only; firmware mode always
+    /// hashes the exact file and skips ROM-specific verification.
+    pub fn load_with_mode(
+        path: &Path,
+        dat: Option<&DatCollection>,
+        include_native_hashes: bool,
+        mode: InspectionMode,
+    ) -> anyhow::Result<Self> {
         let raw = std::fs::read(path)?;
-        let (detected_format, offset, has_ique_header) = rom_format::detect_format_and_offset(&raw);
+        let (detected, detected_offset, detected_ique) = rom_format::detect_format_and_offset(&raw);
+        let explicit = match mode {
+            InspectionMode::BigEndian => Some(RomFormat::BigEndian),
+            InspectionMode::ByteSwapped => Some(RomFormat::ByteSwapped),
+            InspectionMode::LittleEndian => Some(RomFormat::LittleEndian),
+            _ => None,
+        };
+        let unclassified = mode == InspectionMode::Firmware || (explicit.is_none() && !rom_format::has_known_magic(&raw, detected_offset));
+        let detected_format = explicit.unwrap_or(detected);
+        let has_ique_header = detected_ique && explicit.is_none();
+        let offset = if has_ique_header { detected_offset } else { 0 };
         let payload = if offset > 0 && offset < raw.len() { &raw[offset..] } else { &raw[..] };
         let be_data = rom_format::to_big_endian(payload, detected_format);
+        if unclassified {
+            return Ok(Self::from_unclassified(
+                path.to_path_buf(),
+                detected_format,
+                has_ique_header,
+                be_data,
+                raw.len() as u64,
+                hashes::compute_hashes(&raw),
+            ));
+        }
         let native_hashes = (include_native_hashes && detected_format != RomFormat::BigEndian).then(|| hashes::compute_hashes(payload));
-        Ok(Self::from_be_data(path.to_path_buf(), detected_format, has_ique_header, be_data, native_hashes, dat))
+        let mut info = Self::from_be_data(path.to_path_buf(), detected_format, has_ique_header, be_data, native_hashes, dat);
+        info.file_size = raw.len() as u64;
+        info.raw_file_hashes = if offset == 0 && detected_format == RomFormat::BigEndian {
+            info.hashes.clone()
+        } else if offset == 0 {
+            info.native_hashes.clone().unwrap_or_else(|| hashes::compute_hashes(&raw))
+        } else {
+            hashes::compute_hashes(&raw)
+        };
+        Ok(info)
+    }
+
+    fn from_unclassified(
+        path: PathBuf,
+        detected_format: RomFormat,
+        has_ique_header: bool,
+        be_data: Vec<u8>,
+        file_size: u64,
+        raw_file_hashes: RomHashes,
+    ) -> Self {
+        let header = if detected_format == RomFormat::Unknown { None } else { header::parse_header(&be_data) };
+        Self {
+            path,
+            detected_format,
+            has_ique_header,
+            file_size,
+            header,
+            raw_file_hashes: raw_file_hashes.clone(),
+            hashes: raw_file_hashes,
+            unclassified: true,
+            cic: Cic::Unknown,
+            calculated_crc1: None,
+            calculated_crc2: None,
+            checksum_valid: None,
+            pi_timings_status: None,
+            native_hashes: None,
+            verification: VerificationStatus::NotChecked,
+            metadata: None,
+            be_data,
+        }
     }
 
     /// Builds a fully-analyzed `RomInfo` from already-normalized big-endian
     /// ROM bytes, without touching disk. Used both by `load` and by IPL3
     /// patching (which needs to re-derive CIC/checksums/hashes for the
-    /// patched bytes before the user saves them).
-    fn from_be_data(
+    /// patched bytes before the user saves them). The supplied bytes also
+    /// stand in for the raw file when reporting size and raw-file hashes.
+    pub fn from_be_data(
         path: PathBuf,
         detected_format: RomFormat,
         has_ique_header: bool,
@@ -65,6 +162,10 @@ impl RomInfo {
         native_hashes: Option<RomHashes>,
         dat: Option<&DatCollection>,
     ) -> Self {
+        if detected_format == RomFormat::Unknown {
+            let raw_file_hashes = hashes::compute_hashes(&be_data);
+            return Self::from_unclassified(path, detected_format, has_ique_header, be_data, raw_file_hashes.size, raw_file_hashes);
+        }
         let file_size = be_data.len() as u64;
         let header = header::parse_header(&be_data);
         let cic = checksum::identify_cic(&be_data);
@@ -80,7 +181,12 @@ impl RomInfo {
 
         let hashes = hashes::compute_hashes(&be_data);
         let verification = match dat {
-            Some(collection) => collection.verify(&hashes, native_hashes.as_ref()),
+            Some(collection) => {
+                let swapped = collection
+                    .has_byteswapped_kind()
+                    .then(|| hashes::compute_hashes(&rom_format::from_big_endian(&be_data, RomFormat::ByteSwapped)));
+                collection.verify(&hashes, swapped.as_ref())
+            }
             None => VerificationStatus::NoDatLoaded,
         };
 
@@ -90,11 +196,15 @@ impl RomInfo {
             header.as_ref().and_then(|h| h.homebrew.as_ref()).is_some_and(|h| h.has_metadata),
         );
 
+        let raw_file_hashes = hashes.clone();
+        let unclassified = detected_format == RomFormat::Unknown;
         RomInfo {
             path,
             detected_format,
             has_ique_header,
             file_size,
+            raw_file_hashes,
+            unclassified,
             header,
             cic,
             calculated_crc1,
@@ -110,12 +220,39 @@ impl RomInfo {
     }
 
     /// Converts this ROM to the target format and writes it to `out_path`.
+    /// An existing destination is overwritten; use `convert_to_new_file` to
+    /// reject collisions.
     pub fn convert_to_file(&self, target: RomFormat, out_path: &Path) -> anyhow::Result<()> {
+        self.ensure_rom()?;
+        anyhow::ensure!(target != RomFormat::Unknown, "select a known output byte order");
         let out_data = rom_format::from_big_endian(&self.be_data, target);
         if let Some(parent) = out_path.parent() {
             std::fs::create_dir_all(parent)?;
         }
+
         std::fs::write(out_path, out_data)?;
+        Ok(())
+    }
+
+    /// Writes a converted ROM only if the destination does not already exist.
+    pub fn convert_to_new_file(&self, target: RomFormat, out_path: &Path) -> anyhow::Result<()> {
+        use std::io::Write;
+        self.ensure_rom()?;
+        anyhow::ensure!(target != RomFormat::Unknown, "select a known output byte order");
+        let out_data = rom_format::from_big_endian(&self.be_data, target);
+        if let Some(parent) = out_path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(out_path)?;
+        file.write_all(&out_data)?;
+        Ok(())
+    }
+
+    pub fn ensure_rom(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            !self.unclassified && self.detected_format != RomFormat::Unknown,
+            "read-only unclassified image; explicitly select a ROM byte order to modify it"
+        );
         Ok(())
     }
 
@@ -131,12 +268,40 @@ impl RomInfo {
     pub fn info_text(&self) -> String {
         use std::fmt::Write as _;
         let mut out = String::new();
+        if self.unclassified {
+            let _ = writeln!(out, "Turtle64 firmware / unclassified image (read-only)");
+            let _ = writeln!(out, "File: {}", self.path.display());
+            let _ = writeln!(out, "File size: {} bytes", self.file_size);
+            let _ = writeln!(out, "Possible byte order: {} (not a classification)", self.detected_format.label());
+            if let Some(h) = &self.header {
+                let _ = writeln!(
+                    out,
+                    "Tentative header: title {:?}; game code {}{}; region {}; version {:02X}",
+                    h.game_title, h.category_code, h.unique_code, h.destination_code, h.rom_version
+                );
+            } else {
+                let _ = writeln!(out, "Header: unavailable or byte order unknown");
+            }
+            let _ = writeln!(out, "CRC1/CRC2, CIC and game-specific confidence: not assessed");
+            let _ = writeln!(out, "DAT verification: not checked for unclassified images");
+            let _ = writeln!(out, "\n-- Exact whole-file hashes (no normalization) --");
+            let _ = writeln!(
+                out,
+                "CRC32: {:08X}\nMD5: {}\nSHA-1: {}\nFNV-1a (64): {:016X}\nXXH64: {:016X}",
+                self.raw_file_hashes.crc32,
+                self.raw_file_hashes.md5,
+                self.raw_file_hashes.sha1,
+                self.raw_file_hashes.fnv1a64,
+                self.raw_file_hashes.xxh64
+            );
+            return out;
+        }
         let _ = writeln!(out, "Turtle64 ROM Info Report");
         let _ = writeln!(out, "========================");
         let _ = writeln!(out, "File: {}", self.path.display());
         let _ = writeln!(out, "File size: {} bytes ({:.2} MiB)", self.file_size, self.file_size as f64 / (1024.0 * 1024.0));
         let _ = writeln!(out, "Detected format: {}", self.detected_format.label());
-        let _ = writeln!(out, "CIC boot chip: {}", self.cic.label());
+        let _ = writeln!(out, "CIC / IPL3 compatibility: {}", self.cic.label());
         if self.has_ique_header {
             let _ = writeln!(out, "iQue container header: 32-byte iQue header detected and parsed");
         }
@@ -156,9 +321,12 @@ impl RomInfo {
             let _ = writeln!(out, "ROM version: 1.{}", header.rom_version);
             let _ = writeln!(
                 out,
-                "Boot address (entry point): 0x{:08X} (effective after IPL3: 0x{:08X})",
+                "Boot address (entry point): 0x{:08X} (effective after IPL3: {})",
                 header.boot_address,
-                header.effective_boot_address(&self.cic)
+                header
+                    .effective_boot_address(&self.cic, &self.be_data)
+                    .map(|address| format!("0x{address:08X}"))
+                    .unwrap_or_else(|| "Unknown".to_string())
             );
             let _ = writeln!(
                 out,
@@ -233,7 +401,10 @@ impl RomInfo {
             out.push('\n');
         }
 
-        let _ = writeln!(out, "-- Checksums & Hashes --");
+        let _ = writeln!(out, "-- Checksums & Hashes (normalized big-endian ROM payload) --");
+        if self.detected_format == RomFormat::BigEndian && !self.has_ique_header {
+            let _ = writeln!(out, "The normalized payload is also the exact whole file.");
+        }
         match (self.calculated_crc1, self.calculated_crc2) {
             (Some(c1), Some(c2)) => {
                 let status = match self.checksum_valid {
@@ -244,7 +415,10 @@ impl RomInfo {
                 let _ = writeln!(out, "Calculated check code (CRC1 / CRC2): 0x{:08X} / 0x{:08X} {}", c1, c2, status);
             }
             _ => {
-                let _ = writeln!(out, "Calculated check code (CRC1 / CRC2): unable to calculate (unrecognized CIC or truncated ROM)");
+                let _ = writeln!(
+                    out,
+                    "Calculated check code (CRC1 / CRC2): unable to calculate (unknown or unsupported IPL3, or truncated ROM)"
+                );
             }
         }
         let _ = writeln!(out, "CRC32: {:08X}", self.hashes.crc32);
@@ -254,8 +428,21 @@ impl RomInfo {
         let _ = writeln!(out, "XXH64: {:016X}", self.hashes.xxh64);
         out.push('\n');
 
+        if self.has_ique_header || (self.detected_format != RomFormat::BigEndian && self.native_hashes.is_none()) {
+            let raw = &self.raw_file_hashes;
+            let _ = writeln!(out, "-- Exact whole-file hashes (no normalization) --");
+            let _ = writeln!(
+                out,
+                "CRC32: {:08X}\nMD5: {}\nSHA-1: {}\nFNV-1a (64): {:016X}\nXXH64: {:016X}\n",
+                raw.crc32, raw.md5, raw.sha1, raw.fnv1a64, raw.xxh64
+            );
+        }
         if let Some(native) = &self.native_hashes {
-            let _ = writeln!(out, "-- Native byte-order hashes (not converted to big-endian) --");
+            let _ = writeln!(
+                out,
+                "-- Native byte-order ROM payload hashes{} --",
+                if self.has_ique_header { " (container header excluded)" } else { " (exact whole file)" }
+            );
             let _ = writeln!(out, "CRC32: {:08X}", native.crc32);
             let _ = writeln!(out, "MD5: {}", native.md5);
             let _ = writeln!(out, "SHA-1: {}", native.sha1);
@@ -308,6 +495,7 @@ impl RomInfo {
     /// the result is a separate in-memory preview that the caller can then
     /// save to disk.
     pub fn with_patched_ipl3(&self, new_ipl3: &[u8], fix_header_crc: bool, dat: Option<&DatCollection>) -> anyhow::Result<RomInfo> {
+        self.ensure_rom()?;
         let mut patched = crate::bootcode::patch_ipl3(&self.be_data, new_ipl3)?;
         if fix_header_crc {
             let cic = checksum::identify_cic(&patched);
@@ -316,6 +504,19 @@ impl RomInfo {
             }
         }
         Ok(Self::from_be_data(self.path.clone(), self.detected_format, self.has_ique_header, patched, None, dat))
+    }
+
+    /// Produces a new, fully re-analyzed `RomInfo` with header edits applied
+    /// (see [`crate::header_patch`]); returns it with any advisory notes.
+    pub fn with_header_edits(
+        &self,
+        edits: &crate::header_patch::HeaderEdits,
+        dat: Option<&DatCollection>,
+    ) -> anyhow::Result<(RomInfo, Vec<String>)> {
+        self.ensure_rom()?;
+        let mut data = self.be_data.clone();
+        let notes = crate::header_patch::apply(&mut data, edits)?;
+        Ok((Self::from_be_data(self.path.clone(), self.detected_format, self.has_ique_header, data, None, dat), notes))
     }
 }
 

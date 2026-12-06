@@ -9,8 +9,8 @@
 //!   - Little-endian    (`.n64`, "little endian"): every group of 4 bytes is
 //!     reversed. Header magic: `40 12 37 80`.
 //!
-//! Detection is always performed by inspecting the first 4 bytes of the file
-//! itself (the IPL2 "magic" configuration bytes), never by file extension.
+//! Detection inspects header bytes at offset 0 or 0x20, then uses a tentative
+//! boot-address heuristic if necessary; it never relies on the file extension.
 
 use serde::{Deserialize, Serialize};
 
@@ -64,8 +64,25 @@ pub fn detect_format(data: &[u8]) -> RomFormat {
     fmt
 }
 
+/// Whether the detected byte order came from a recognized header pattern
+/// rather than the boot-address heuristic.
+pub fn has_known_magic(data: &[u8], offset: usize) -> bool {
+    matches!(
+        data.get(offset..offset.saturating_add(4)),
+        Some(
+            [0x80, 0x37, 0x12, 0x40]
+                | [0x80, 0x27, 0x07, 0x40]
+                | [0x37, 0x80, 0x40, 0x12]
+                | [0x27, 0x80, 0x40, 0x07]
+                | [0x40, 0x12, 0x37, 0x80]
+                | [0x40, 0x07, 0x27, 0x80]
+        )
+    )
+}
+
 /// Detects the byte ordering and whether a 32-byte iQue container header
 /// precedes the standard N64 header. Returns `(format, payload_offset, has_ique_header)`.
+/// A recognized format may be heuristic; use [`has_known_magic`] to distinguish it.
 pub fn detect_format_and_offset(data: &[u8]) -> (RomFormat, usize, bool) {
     if data.len() < 4 {
         return (RomFormat::Unknown, 0, false);
@@ -124,6 +141,7 @@ fn heuristic_detect(data: &[u8]) -> RomFormat {
 }
 
 /// Converts a buffer from the given source format into canonical big-endian.
+/// `Unknown` copies unchanged; incomplete trailing byte groups are left unchanged.
 pub fn to_big_endian(data: &[u8], from: RomFormat) -> Vec<u8> {
     match from {
         RomFormat::BigEndian | RomFormat::Unknown => data.to_vec(),
@@ -133,6 +151,7 @@ pub fn to_big_endian(data: &[u8], from: RomFormat) -> Vec<u8> {
 }
 
 /// Converts a canonical big-endian buffer into the requested target format.
+/// `Unknown` copies unchanged; incomplete trailing byte groups are left unchanged.
 pub fn from_big_endian(data: &[u8], to: RomFormat) -> Vec<u8> {
     match to {
         RomFormat::BigEndian | RomFormat::Unknown => data.to_vec(),

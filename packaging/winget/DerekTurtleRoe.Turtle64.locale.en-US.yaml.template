@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: @PACKAGE_ID@
+PackageVersion: @VERSION@
+PackageLocale: en-US
+Publisher: Derek Turtle
+PublisherUrl: https://github.com/derekturtleroe
+PublisherSupportUrl: https://github.com/derekturtleroe/Turtle64/issues
+PackageName: @PACKAGE_NAME@
+PackageUrl: https://github.com/derekturtleroe/Turtle64
+License: GPL-2.0-or-later
+LicenseUrl: https://github.com/derekturtleroe/Turtle64/blob/main/LICENSE.md
+ShortDescription: N64 ROM converter, header inspector, hasher and No-Intro verifier.
+Description: Turtle64 converts Nintendo 64 ROMs between big-endian, little-endian and byte-swapped formats, reads cartridge and advanced homebrew headers, computes CRC1/CRC2/CRC32/MD5/SHA-1, verifies dumps against No-Intro DATs, and also ships a scriptable command-line tool.
+Moniker: @MONIKER@
+Tags:
+- n64
+- nintendo-64
+- rom
+- no-intro
+- emulation
+- preservation
+ReleaseNotesUrl: https://github.com/derekturtleroe/Turtle64/releases/tag/@TAG@
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

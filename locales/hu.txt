@@ -1,0 +1,30 @@
+Single ROM|||Egy ROM
+Patch|||Javítás
+Compare|||Összehasonlítás
+Batch|||Köteg
+64DD Disk|||64DD lemez
+Log|||Napló
+Settings|||Beállítások
+About|||Névjegy
+Appearance|||Megjelenés
+Theme|||Téma
+System|||Rendszer
+Light|||Világos
+Dark|||Sötét
+Color scheme|||Színséma
+Custom accent color|||Egyéni kiemelőszín
+Language|||Nyelv
+Automatic (system)|||Automatikus (rendszer)
+Check GitHub for new releases on startup|||Indításkor új kiadások keresése a GitHubon
+Check now|||Ellenőrzés most
+Filter by title, DAT name or path…|||Szűrés cím, DAT-név vagy útvonal szerint…
+Show only flagged files|||Csak a megjelölt fájlok megjelenítése
+Scan summary|||Vizsgálati összegzés
+Export combined file…|||Összesített fájl exportálása…
+Export one file per ROM…|||ROMonként egy fájl exportálása…
+Refresh|||Frissítés
+Copy|||Másolás
+Clear|||Törlés
+Errors only|||Csak hibák
+Custom|||Egyéni
+Settings are saved automatically.|||A beállítások automatikusan mentődnek.

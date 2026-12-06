@@ -12,6 +12,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use cbc::cipher::{block_padding::NoPadding, BlockModeDecrypt, KeyIvInit};
 use flate2::{Decompress, FlushDecompress, Status};
 use sha1::{Digest, Sha1};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 pub const VIRAGE2_SIZE: usize = 0x100;
@@ -31,6 +32,7 @@ pub enum KeySource<'a> {
     Recrypt { virage2: &'a [u8], recrypt_sys: &'a [u8], content_id: u32, content_iv: [u8; 16] },
 }
 
+/// Parses exactly 16 hexadecimal bytes, allowing whitespace, colons, and `0x`.
 pub fn parse_hex16(s: &str) -> Result<[u8; 16]> {
     let clean: String = s.chars().filter(|c| !c.is_whitespace() && *c != ':').collect();
     let clean = clean.strip_prefix("0x").unwrap_or(&clean);
@@ -56,6 +58,7 @@ pub fn read_key_file(path: &Path) -> Result<[u8; 16]> {
     parse_hex16(text.trim())
 }
 
+/// Decrypts nonempty AES-CBC blocks without removing padding or authenticating them.
 pub fn aes_cbc_decrypt(data: &[u8], key: &[u8; 16], iv: &[u8; 16]) -> Result<Vec<u8>> {
     if data.is_empty() || !data.len().is_multiple_of(16) {
         bail!("input size ({} bytes) is not a non-zero multiple of 16", data.len());
@@ -102,6 +105,7 @@ pub fn find_recrypt_key(virage2: &[u8], recrypt_sys: &[u8], content_id: u32) -> 
     bail!("no recrypt.sys entry for content ID {content_id:08X} (wrong console's files?)")
 }
 
+/// Resolves the selected key and decrypts complete blocks without authentication.
 pub fn decrypt(data: &[u8], source: &KeySource) -> Result<Vec<u8>> {
     match source {
         KeySource::Direct { key, iv } => aes_cbc_decrypt(data, key, iv),
@@ -117,7 +121,8 @@ pub fn decrypt(data: &[u8], source: &KeySource) -> Result<Vec<u8>> {
     }
 }
 
-/// The CMD's size field is the real app size; the file may be padded up to a multiple of 16.
+/// Compares the CMD's SHA-1 against the unpadded content size. A match does
+/// not authenticate the CMD or verify its signature.
 pub fn verify(plain: &[u8], cmd_size: u32, cmd_sha1: &[u8; 20]) -> bool {
     let n = cmd_size as usize;
     n != 0 && n <= plain.len() && plain.len() - n < 16 && Sha1::digest(&plain[..n]).as_slice() == cmd_sha1
@@ -126,6 +131,40 @@ pub fn verify(plain: &[u8], cmd_size: u32, cmd_sha1: &[u8; 20]) -> bool {
 const V2_ECC_PRIVATE_KEY: usize = 0x98;
 const TICKET_CMD_LEN: usize = 0x29AC;
 pub const TICKET_LEN: usize = 0x2B4C;
+const MAX_ZIP_CONTENT_SIZE: u64 = 64 * 1024 * 1024;
+
+/// Reads raw encrypted content or a ZIP that contains exactly one file.
+/// ZIP members are streamed directly; archive paths are never extracted.
+/// ZIPs must have one nonempty member no larger than 64 MiB uncompressed.
+pub fn read_content_file(path: &Path) -> Result<Vec<u8>> {
+    let mut file = std::fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
+    let mut signature = [0u8; 4];
+    let read = file.read(&mut signature)?;
+    file.seek(SeekFrom::Start(0))?;
+    if read < 4 || signature[..2] != *b"PK" {
+        return std::fs::read(path).with_context(|| format!("reading {}", path.display()));
+    }
+
+    let mut archive = zip::ZipArchive::new(file).context("opening ZIP content archive")?;
+    if archive.len() != 1 {
+        bail!("ZIP content archive must contain exactly one file (found {} entries)", archive.len());
+    }
+    let member = archive.by_index(0).context("reading ZIP content entry")?;
+    if member.is_dir() {
+        bail!("ZIP content archive contains a directory instead of a file");
+    }
+    let declared_size = member.size();
+    if declared_size == 0 || declared_size > MAX_ZIP_CONTENT_SIZE {
+        bail!("ZIP content entry size {declared_size} is empty or exceeds the 64 MiB safety limit");
+    }
+    let capacity = usize::try_from(declared_size).context("ZIP content entry is too large for this platform")?;
+    let mut content = Vec::with_capacity(capacity);
+    member.take(MAX_ZIP_CONTENT_SIZE + 1).read_to_end(&mut content).context("decompressing ZIP content entry")?;
+    if content.len() as u64 != declared_size {
+        bail!("ZIP content entry expanded to {} bytes, expected {declared_size}", content.len());
+    }
+    Ok(content)
+}
 
 /// Select a unique content ID from the count-prefixed ticket.sys array.
 /// Trailing NAND block padding is allowed.
@@ -274,15 +313,26 @@ fn sa_cmd(sksa: &[u8], off: usize) -> Result<crate::cmd::CmdFile> {
 
 /// Plausibility check when no `.cmd` is available: does it look like an N64 ROM?
 pub fn looks_like_rom(plain: &[u8]) -> bool {
-    plain.len() >= 4 && matches!(plain[..4], [0x80, 0x37, 0x12, 0x40] | [0x40, 0x12, 0x37, 0x80] | [0x37, 0x80, 0x40, 0x12])
-        || plain.len() >= 0x24 && plain[0x20..0x24] == [0x80, 0x37, 0x12, 0x40]
+    let (format, offset, _) = crate::rom_format::detect_format_and_offset(plain);
+    format != crate::rom_format::RomFormat::Unknown && crate::rom_format::has_known_magic(plain, offset)
+}
+
+/// Chooses an extension from recognized ROM magic, or `bin` for other data.
+/// This is only a naming hint and does not verify the decrypted content.
+pub fn decrypted_extension(plain: &[u8]) -> &'static str {
+    let (format, offset, _) = crate::rom_format::detect_format_and_offset(plain);
+    if format != crate::rom_format::RomFormat::Unknown && crate::rom_format::has_known_magic(plain, offset) {
+        format.extension()
+    } else {
+        "bin"
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use cbc::cipher::BlockModeEncrypt;
-    use std::io::Write;
+    use std::io::{Cursor, Write};
 
     fn encrypt(data: &[u8], key: &[u8; 16], iv: &[u8; 16]) -> Vec<u8> {
         let mut buf = data.to_vec();
@@ -456,6 +506,50 @@ mod tests {
     fn rejects_bad_lengths() {
         assert!(aes_cbc_decrypt(&[0u8; 15], &[0; 16], &[0; 16]).is_err());
         assert!(aes_cbc_decrypt(&[], &[0; 16], &[0; 16]).is_err());
+    }
+
+    #[test]
+    fn reads_single_file_zip_without_extracting_paths() {
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        writer.start_file("../../payload", zip::write::SimpleFileOptions::default()).unwrap();
+        writer.write_all(&[0x42; 32]).unwrap();
+        let archive = writer.finish().unwrap().into_inner();
+        let path = std::env::temp_dir().join(format!("turtle64-ique-{}.zip", std::process::id()));
+        std::fs::write(&path, archive).unwrap();
+        let content = read_content_file(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(content, [0x42; 32]);
+    }
+
+    #[test]
+    fn recognizes_all_rom_byte_orders_with_or_without_ique_container() {
+        let be = [0x80, 0x37, 0x12, 0x40];
+        for format in
+            [crate::rom_format::RomFormat::BigEndian, crate::rom_format::RomFormat::ByteSwapped, crate::rom_format::RomFormat::LittleEndian]
+        {
+            let raw = crate::rom_format::from_big_endian(&be, format);
+            assert!(looks_like_rom(&raw));
+            assert_eq!(decrypted_extension(&raw), format.extension());
+            let mut wrapped = vec![0xAA; 0x20];
+            wrapped.extend_from_slice(&raw);
+            assert!(looks_like_rom(&wrapped));
+            assert_eq!(decrypted_extension(&wrapped), format.extension());
+        }
+        assert_eq!(decrypted_extension(b"not an N64 ROM"), "bin");
+    }
+
+    #[test]
+    fn rejects_ambiguous_zip_archives() {
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for name in ["one", "two"] {
+            writer.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            writer.write_all(&[0x42; 16]).unwrap();
+        }
+        let archive = writer.finish().unwrap().into_inner();
+        let path = std::env::temp_dir().join(format!("turtle64-ique-ambiguous-{}.zip", std::process::id()));
+        std::fs::write(&path, archive).unwrap();
+        assert!(read_content_file(&path).is_err());
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

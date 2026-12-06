@@ -1,6 +1,6 @@
 //! IPL3 boot-code extraction and patching.
 //!
-//! Per the N64brew wiki (https://n64brew.dev/wiki/Initial_Program_Load), the
+//! Per the N64brew wiki (<https://n64brew.dev/wiki/Initial_Program_Load>), the
 //! 0xFC0-byte (4032 byte) IPL3 stage lives at ROM offset 0x40-0x1000 and is
 //! matched against a checksum hardcoded into the cart's CIC chip. This
 //! module lets users dump that region out to a file for inspection, and

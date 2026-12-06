@@ -5,7 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to file a bug report!
+        Thanks for taking the time to file a bug report! Please do not attach ROMs,
+        disk images, private keys, or console-specific dumps. Redact personal paths
+        and other sensitive information from logs and screenshots.
   - type: textarea
     id: description
     attributes:
@@ -45,10 +47,15 @@ body:
         - Windows
         - macOS
         - Linux
+        - FreeBSD
+        - OpenBSD
+        - NetBSD
+        - Other
     validations:
       required: true
   - type: textarea
     id: logs
     attributes:
       label: Relevant log output
+      description: Redact personal paths and sensitive information before posting.
       render: shell

@@ -1,0 +1,30 @@
+Single ROM|||Jedna ROM
+Patch|||Záplata
+Compare|||Porovnat
+Batch|||Dávka
+64DD Disk|||Disk 64DD
+Log|||Protokol
+Settings|||Nastavení
+About|||O aplikaci
+Appearance|||Vzhled
+Theme|||Motiv
+System|||Systémový
+Light|||Světlý
+Dark|||Tmavý
+Color scheme|||Barevné schéma
+Custom accent color|||Vlastní barva zvýraznění
+Language|||Jazyk
+Automatic (system)|||Automaticky (systém)
+Check GitHub for new releases on startup|||Při spuštění hledat nové verze na GitHubu
+Check now|||Zkontrolovat nyní
+Filter by title, DAT name or path…|||Filtrovat podle názvu, názvu DAT nebo cesty…
+Show only flagged files|||Zobrazit pouze označené soubory
+Scan summary|||Souhrn skenování
+Export combined file…|||Exportovat společný soubor…
+Export one file per ROM…|||Exportovat jeden soubor na ROM…
+Refresh|||Obnovit
+Copy|||Kopírovat
+Clear|||Vymazat
+Errors only|||Pouze chyby
+Custom|||Vlastní
+Settings are saved automatically.|||Nastavení se ukládá automaticky.

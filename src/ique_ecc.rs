@@ -41,6 +41,15 @@ fn in_field(e: &E) -> bool {
     e[3] >> (M - 192) == 0
 }
 
+fn less_than(a: &E, b: &E) -> bool {
+    for i in (0..4).rev() {
+        if a[i] != b[i] {
+            return a[i] < b[i];
+        }
+    }
+    false
+}
+
 fn bit(e: &E, i: usize) -> bool {
     (e[i / 64] >> (i % 64)) & 1 == 1
 }
@@ -157,11 +166,14 @@ pub fn titlekek(private_key: &[u8], public_key: &[u8]) -> Result<[u8; 16]> {
     let c = curve();
     let k = from_be(private_key);
     let q = Point { x: from_be(&public_key[..32]), y: from_be(&public_key[32..]) };
-    if !in_field(&k) || k == ZERO {
+    if !in_field(&k) || k == ZERO || !less_than(&k, &c.n) {
         bail!("ECC private key is zero or out of range");
     }
     if !in_field(&q.x) || !in_field(&q.y) || !on_curve(&c, &q) {
         bail!("ECC public key is not a valid point on sect233r1");
+    }
+    if scalar_mul(&c.n, q).is_some() {
+        bail!("ECC public key is not in the expected sect233r1 subgroup");
     }
     let Some(shared) = scalar_mul(&k, q) else { bail!("ECDH produced the point at infinity") };
     Ok(to_be(&shared.x)[4..20].try_into().unwrap())
@@ -229,5 +241,21 @@ mod tests {
         off_curve[31] = 1;
         off_curve[63] = 1;
         assert!(titlekek(&to_be(&scalar(5)), &off_curve).is_err());
+        let valid_public_key = public_key(&to_be(&scalar(5)));
+        assert!(titlekek(&to_be(&curve().n), &valid_public_key).is_err());
+    }
+
+    #[test]
+    fn rejects_valid_curve_points_outside_the_prime_order_subgroup() {
+        let c = curve();
+        let mut y = c.b;
+        for _ in 1..M {
+            y = mul(&y, &y);
+        }
+        let order_two = Point { x: ZERO, y };
+        assert!(on_curve(&c, &order_two));
+        assert!(scalar_mul(&c.n, order_two).is_some());
+        let public_key = [to_be(&order_two.x), to_be(&order_two.y)].concat();
+        assert!(titlekek(&to_be(&scalar(5)), &public_key).is_err());
     }
 }

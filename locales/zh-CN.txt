@@ -1,0 +1,30 @@
+Single ROM|||单个 ROM
+Patch|||补丁
+Compare|||比较
+Batch|||批处理
+64DD Disk|||64DD 磁盘
+Log|||日志
+Settings|||设置
+About|||关于
+Appearance|||外观
+Theme|||主题
+System|||跟随系统
+Light|||浅色
+Dark|||深色
+Color scheme|||配色方案
+Custom accent color|||自定义强调色
+Language|||语言
+Automatic (system)|||自动（系统）
+Check GitHub for new releases on startup|||启动时检查 GitHub 上的新版本
+Check now|||立即检查
+Filter by title, DAT name or path…|||按标题、DAT 名称或路径筛选…
+Show only flagged files|||仅显示已标记的文件
+Scan summary|||扫描摘要
+Export combined file…|||导出合并文件…
+Export one file per ROM…|||为每个 ROM 导出一个文件…
+Refresh|||刷新
+Copy|||复制
+Clear|||清除
+Errors only|||仅错误
+Custom|||自定义
+Settings are saved automatically.|||设置会自动保存。

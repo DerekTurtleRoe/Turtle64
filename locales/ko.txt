@@ -1,0 +1,30 @@
+Single ROM|||단일 ROM
+Patch|||패치
+Compare|||비교
+Batch|||일괄 처리
+64DD Disk|||64DD 디스크
+Log|||로그
+Settings|||설정
+About|||정보
+Appearance|||모양
+Theme|||테마
+System|||시스템
+Light|||밝게
+Dark|||어둡게
+Color scheme|||색 구성표
+Custom accent color|||사용자 지정 강조 색상
+Language|||언어
+Automatic (system)|||자동(시스템)
+Check GitHub for new releases on startup|||시작 시 GitHub에서 새 릴리스 확인
+Check now|||지금 확인
+Filter by title, DAT name or path…|||제목, DAT 이름 또는 경로로 필터…
+Show only flagged files|||표시된 파일만 보기
+Scan summary|||검사 요약
+Export combined file…|||통합 파일 내보내기…
+Export one file per ROM…|||ROM별 파일 내보내기…
+Refresh|||새로 고침
+Copy|||복사
+Clear|||지우기
+Errors only|||오류만
+Custom|||사용자 지정
+Settings are saved automatically.|||설정은 자동으로 저장됩니다.

@@ -64,6 +64,7 @@ pub fn is_valid_disk_type(disk_type: u32) -> bool {
 }
 
 /// Byte size of a single LBA block, given the disk type and LBA index.
+/// Disk types outside the table are clamped to type 6, not rejected.
 pub fn size_of_lba(disk_type: u32, lba: i32) -> usize {
     let dt = (disk_type as usize).min(BAND_LBA_BOUND.len() - 1);
     let mut band = 0usize;
@@ -108,6 +109,9 @@ pub fn rom_area_size(disk_type: u32, rom_end_lba: u16) -> usize {
 
 /// Byte size of the RAM Area, given `ram_start_lba`/`ram_end_lba` from the
 /// System Data (both relative to base LBA 24). Returns 0 if unused (0xFFFF).
+///
+/// # Panics
+/// Can underflow for reversed ranges; validate untrusted boundaries first.
 pub fn ram_area_size(disk_type: u32, ram_start_lba: u16, ram_end_lba: u16) -> usize {
     if ram_start_lba == 0xFFFF || ram_end_lba == 0xFFFF {
         return 0;

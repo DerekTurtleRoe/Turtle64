@@ -1,7 +1,8 @@
-//! N64brew ROM Metadata (https://n64brew.dev/wiki/ROM_Metadata): a ZIP file
+//! N64brew ROM Metadata (<https://n64brew.dev/wiki/ROM_Metadata>): a ZIP file
 //! either appended to the ROM (advertised by bit 0 of header byte 0x38) or
-//! stored next to it as `<rom name>.meta`, containing a `metadata.ini` plus
-//! the images it references. External metadata takes priority over embedded.
+//! stored next to it with its extension replaced by `.meta`, containing a
+//! `metadata.ini` plus the images it references. External metadata takes
+//! priority over embedded.
 
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Seek};
@@ -111,6 +112,7 @@ pub fn parse_ini(text: &str) -> BTreeMap<String, BTreeMap<String, String>> {
 /// Finds the metadata for a ROM: the external `.meta` beside it first, then a
 /// ZIP embedded at the end of the (big-endian normalized) ROM when the
 /// homebrew header flags one. Returns `None` if there is none or it is unusable.
+/// An unreadable or invalid external archive falls back to embedded metadata.
 pub fn load_for_rom(rom_path: &Path, be_data: &[u8], embedded_flag: bool) -> Option<RomMetadata> {
     let external = rom_path.with_extension("meta");
     if external.is_file() {
@@ -187,9 +189,10 @@ fn read_entry_text<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, name: &str, lim
     Some(String::from_utf8(buf).map_err(|_| "is not valid UTF-8".to_string()))
 }
 
-/// Extracts every file from the metadata archive into `dest`, skipping
-/// directories and any entry whose path would escape `dest`. Returns the
-/// number of files written.
+/// Extracts archive files into `dest`, skipping directories and lexically
+/// unsafe paths. Existing files are overwritten. Extraction does not defend
+/// against pre-existing symlinks in `dest`; use a trusted, empty directory.
+/// Returns the number of files written.
 pub fn extract_all(source: &MetadataSource, be_data: &[u8], dest: &Path) -> anyhow::Result<usize> {
     fn run<R: Read + Seek>(mut zip: zip::ZipArchive<R>, dest: &Path) -> anyhow::Result<usize> {
         std::fs::create_dir_all(dest)?;

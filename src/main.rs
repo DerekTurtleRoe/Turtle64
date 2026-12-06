@@ -1,29 +1,8 @@
-mod app;
-mod batch;
-mod bootcode;
-mod checksum;
-mod cjk;
-mod cmd;
-mod confidence;
-mod dat;
-mod dd_cic;
-mod dd_convert;
-mod dd_disk;
-mod dd_geometry;
-mod dd_mfs;
-mod hashes;
-mod header;
-mod ique_crypto;
-mod ique_ecc;
-mod jisx0201;
-mod metadata;
-mod rom;
-mod rom_format;
-
-use app::Turtle64App;
 use eframe::egui;
+use turtle64::app::Turtle64App;
 
 fn main() -> eframe::Result<()> {
+    turtle64::logging::init();
     let icon = load_icon();
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()

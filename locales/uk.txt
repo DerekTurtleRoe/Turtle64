@@ -1,0 +1,30 @@
+Single ROM|||Один ROM
+Patch|||Патч
+Compare|||Порівняння
+Batch|||Пакет
+64DD Disk|||Диск 64DD
+Log|||Журнал
+Settings|||Налаштування
+About|||Про програму
+Appearance|||Вигляд
+Theme|||Тема
+System|||Системна
+Light|||Світла
+Dark|||Темна
+Color scheme|||Кольорова схема
+Custom accent color|||Власний акцентний колір
+Language|||Мова
+Automatic (system)|||Автоматично (система)
+Check GitHub for new releases on startup|||Перевіряти нові версії на GitHub під час запуску
+Check now|||Перевірити зараз
+Filter by title, DAT name or path…|||Фільтр за назвою, іменем DAT або шляхом…
+Show only flagged files|||Показувати лише позначені файли
+Scan summary|||Підсумки сканування
+Export combined file…|||Експортувати спільний файл…
+Export one file per ROM…|||Експортувати по файлу на ROM…
+Refresh|||Оновити
+Copy|||Копіювати
+Clear|||Очистити
+Errors only|||Лише помилки
+Custom|||Власна
+Settings are saved automatically.|||Налаштування зберігаються автоматично.

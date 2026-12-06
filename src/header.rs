@@ -1,6 +1,6 @@
 //! N64 ROM header parsing, including the community "Advanced Homebrew ROM
 //! Header" convention. All offsets/semantics are sourced from the public
-//! N64brew wiki ROM Header page: https://n64brew.dev/wiki/ROM_Header
+//! N64brew wiki ROM Header page: <https://n64brew.dev/wiki/ROM_Header>
 //!
 //! All parsing here expects the ROM data to already be normalized to
 //! big-endian.
@@ -56,6 +56,8 @@ pub struct HomebrewHeader {
     pub savetype: String,
 }
 
+/// Parses the first 0x40 bytes of a big-endian buffer, returning `None` if
+/// too short. Header parsing alone does not establish that the input is a ROM.
 pub fn parse_header(be_data: &[u8]) -> Option<RomHeader> {
     if be_data.len() < 0x40 {
         return None;
@@ -186,14 +188,19 @@ impl RomHeader {
         (base as u64 * 3 / 4) as u32
     }
 
-    /// Actual entry point after IPL3's per-CIC adjustment: CIC-6103 subtracts
-    /// 0x100000 and CIC-6106 subtracts 0x200000 from the header's boot address.
-    pub fn effective_boot_address(&self, cic: &crate::checksum::Cic) -> u32 {
+    /// IPL3 entry point, where documented. `be_data` must be big-endian.
+    pub fn effective_boot_address(&self, cic: &crate::checksum::Cic, be_data: &[u8]) -> Option<u32> {
         use crate::checksum::Cic;
         match cic {
-            Cic::Cic6103 => self.boot_address.wrapping_sub(0x10_0000),
-            Cic::Cic6106 => self.boot_address.wrapping_sub(0x20_0000),
-            _ => self.boot_address,
+            Cic::Cic6103 | Cic::Cic5101 => Some(self.boot_address.wrapping_sub(0x10_0000)),
+            Cic::Cic6106 => Some(self.boot_address.wrapping_sub(0x20_0000)),
+            Cic::Cic7102 => Some(0x8000_0480),
+            Cic::Cic5167 | Cic::Cic5167Tentative if self.crc2 & 0xFFFF != 0 => Some(self.boot_address),
+            Cic::Cic5167 | Cic::Cic5167Tentative => be_data.get(0x101C..0x1020).map(|bytes| u32::from_be_bytes(bytes.try_into().unwrap())),
+            Cic::Cic6101 | Cic::Cic6102 | Cic::Cic6105 | Cic::Cic8303 | Cic::Cic8303Tentative | Cic::LibdragonIpl3(_) => {
+                Some(self.boot_address)
+            }
+            _ => None,
         }
     }
 }
@@ -220,7 +227,7 @@ fn decode_libultra_version(raw: u32) -> String {
 /// documents it as China.
 pub const REGION_C_NAME: &str = "China (code 'C' is not used by any known official release, incl. iQue)";
 
-fn destination_name(code: char) -> &'static str {
+pub fn destination_name(code: char) -> &'static str {
     match code {
         'A' => "All",
         'B' => "Brazil",
@@ -340,8 +347,26 @@ mod tests {
         h.clock_rate_raw = 0x03A0_7F5F;
         assert_eq!(h.effective_clock_rate(), 0x02B8_5F7C);
         h.boot_address = 0x8012_5C00;
-        assert_eq!(h.effective_boot_address(&crate::checksum::Cic::Cic6103), 0x8002_5C00);
-        assert_eq!(h.effective_boot_address(&crate::checksum::Cic::Cic6102), 0x8012_5C00);
+        assert_eq!(h.effective_boot_address(&crate::checksum::Cic::Cic6103, &[]), Some(0x8002_5C00));
+        assert_eq!(h.effective_boot_address(&crate::checksum::Cic::Cic5101, &[]), Some(0x8002_5C00));
+        assert_eq!(h.effective_boot_address(&crate::checksum::Cic::Cic6102, &[]), Some(0x8012_5C00));
+        assert_eq!(h.effective_boot_address(&crate::checksum::Cic::Cic7102, &[]), Some(0x8000_0480));
+        assert_eq!(h.effective_boot_address(&crate::checksum::Cic::Cic8303, &[]), Some(h.boot_address));
+        assert_eq!(h.effective_boot_address(&crate::checksum::Cic::Cic8303Tentative, &[]), Some(h.boot_address));
+        assert_eq!(h.effective_boot_address(&crate::checksum::Cic::Cic8401, &[]), None);
+    }
+
+    #[test]
+    fn converted_64dd_entrypoint_uses_header_or_rom() {
+        let mut h = parse_header(&synthetic_header(false)).unwrap();
+        h.crc2 = 1;
+        assert_eq!(h.effective_boot_address(&crate::checksum::Cic::Cic5167, &[]), Some(h.boot_address));
+        h.crc2 = 0;
+        assert_eq!(h.effective_boot_address(&crate::checksum::Cic::Cic5167, &[0; 0x101f]), None);
+        let mut rom = vec![0; 0x1020];
+        rom[0x101c..0x1020].copy_from_slice(&0x8020_1234u32.to_be_bytes());
+        assert_eq!(h.effective_boot_address(&crate::checksum::Cic::Cic5167, &rom), Some(0x8020_1234));
+        assert_eq!(h.effective_boot_address(&crate::checksum::Cic::Cic5167Tentative, &rom), Some(0x8020_1234));
     }
 
     #[test]

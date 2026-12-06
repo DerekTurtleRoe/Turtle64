@@ -37,7 +37,7 @@ pub struct DatDatabase {
     /// The DAT's own `<header><date>` text, when present (some DAT
     /// generators use `<date>` instead of/alongside `<version>`).
     pub date: Option<String>,
-    pub by_crc32: HashMap<u32, DatEntry>,
+    pub by_crc32: HashMap<u32, Vec<DatEntry>>,
     pub entry_count: usize,
 }
 
@@ -92,8 +92,8 @@ impl DatKind {
     }
 
     /// `true` for the two DAT kinds whose entries are hashed against the
-    /// ROM's original on-disk (byteswapped) byte order rather than the
-    /// normalized big-endian order everything else uses.
+    /// ROM normalized to byte-swapped order rather than the big-endian
+    /// order used for other DAT kinds, regardless of the input's order.
     pub fn is_byteswapped(&self) -> bool {
         matches!(self, DatKind::N64ByteSwapped | DatKind::Aleck64ByteSwapped)
     }
@@ -197,7 +197,7 @@ impl DatCollection {
         kinds
     }
 
-    fn has_byteswapped_kind(&self) -> bool {
+    pub fn has_byteswapped_kind(&self) -> bool {
         self.entries.keys().any(|k| k.is_byteswapped())
     }
 
@@ -228,35 +228,24 @@ impl DatCollection {
         }
     }
 
-    /// Verifies a ROM/disk against every loaded DAT, trying the normalized
-    /// big-endian hash against every slot and (when available) the native
-    /// on-disk-order hash against the ByteSwapped slots. A `GoodDump` match
+    /// Verifies the normalized and byte-swapped hashes against their respective
+    /// DAT slots. A `GoodDump` match
     /// anywhere wins immediately; otherwise a `BadDump` (CRC hit, stronger
     /// hash mismatch) from any slot is reported; otherwise `NotInDatabase`
     /// if at least one DAT is loaded, or `NoDatLoaded` if none are.
-    pub fn verify(&self, be_hashes: &RomHashes, native_hashes: Option<&RomHashes>) -> VerificationStatus {
+    pub fn verify(&self, be_hashes: &RomHashes, swapped_hashes: Option<&RomHashes>) -> VerificationStatus {
         if self.entries.is_empty() {
             return VerificationStatus::NoDatLoaded;
         }
         let mut bad: Option<VerificationStatus> = None;
 
-        for loaded in self.entries.values() {
-            match loaded.db.verify(be_hashes.crc32, &be_hashes.md5, &be_hashes.sha1) {
+        for (kind, loaded) in &self.entries {
+            let hashes = if kind.is_byteswapped() { swapped_hashes } else { Some(be_hashes) };
+            let Some(hashes) = hashes else { continue };
+            match loaded.db.verify(hashes.crc32, &hashes.md5, &hashes.sha1) {
                 VerificationStatus::GoodDump { game_name } => return VerificationStatus::GoodDump { game_name },
                 status @ VerificationStatus::BadDump { .. } => bad = Some(status),
                 _ => {}
-            }
-        }
-
-        if let Some(native) = native_hashes {
-            if self.has_byteswapped_kind() {
-                for loaded in self.entries.values() {
-                    match loaded.db.verify(native.crc32, &native.md5, &native.sha1) {
-                        VerificationStatus::GoodDump { game_name } => return VerificationStatus::GoodDump { game_name },
-                        status @ VerificationStatus::BadDump { .. } => bad = Some(status),
-                        _ => {}
-                    }
-                }
             }
         }
 
@@ -266,6 +255,8 @@ impl DatCollection {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VerificationStatus {
+    /// Game DAT verification is not meaningful for an unclassified image.
+    NotChecked,
     /// CRC32 (and MD5/SHA1 when available) all match a known-good entry.
     GoodDump { game_name: String },
     /// CRC32 matched an entry but a stronger hash disagreed - likely a
@@ -283,17 +274,23 @@ impl DatDatabase {
         Self::load_from_str(&text)
     }
 
+    /// Parses Logiqx-style XML, indexing every entry with a CRC32. Entries
+    /// without one are counted but cannot be matched by [`Self::verify`].
     pub fn load_from_str(text: &str) -> anyhow::Result<Self> {
-        let doc = roxmltree::Document::parse(text)?;
+        // No-Intro/Logiqx DATs begin with a <!DOCTYPE ... datafile.dtd> declaration, which roxmltree
+        // rejects by default. Entities are never resolved (no resolver is set), so this is safe, and
+        // the node limit bounds memory for hostile input.
+        let opt = roxmltree::ParsingOptions { allow_dtd: true, nodes_limit: 50_000_000, ..Default::default() };
+        let doc = roxmltree::Document::parse_with_options(text.trim_start_matches('\u{feff}'), opt)?;
         let root = doc.root_element();
 
-        let header = root.descendants().find(|n| n.has_tag_name("header"));
-        let name =
-            header.and_then(|h| h.children().find(|c| c.has_tag_name("name"))).and_then(|n| n.text()).unwrap_or("Unknown DAT").to_string();
-        let version = header.and_then(|h| h.children().find(|c| c.has_tag_name("version"))).and_then(|n| n.text()).map(|s| s.to_string());
-        let date = header.and_then(|h| h.children().find(|c| c.has_tag_name("date"))).and_then(|n| n.text()).map(|s| s.to_string());
-
-        let mut by_crc32 = HashMap::new();
+        // The header is a direct child of the root: avoid scanning every descendant of a huge DAT.
+        let header = root.children().find(|n| n.has_tag_name("header"));
+        let header_text = |tag: &str| header.and_then(|h| h.children().find(|c| c.has_tag_name(tag))).and_then(|n| n.text());
+        let name = header_text("name").unwrap_or("Unknown DAT").to_string();
+        let version = header_text("version").map(str::to_string);
+        let date = header_text("date").map(str::to_string);
+        let mut by_crc32 = HashMap::with_capacity(doc.root_element().children().count());
         let mut entry_count = 0usize;
 
         for game in root.children().filter(|n| n.has_tag_name("game") || n.has_tag_name("machine")) {
@@ -308,7 +305,7 @@ impl DatDatabase {
                 let entry = DatEntry { game_name: game_name.clone(), rom_name, size, crc32, md5, sha1 };
                 entry_count += 1;
                 if let Some(crc) = crc32 {
-                    by_crc32.insert(crc, entry);
+                    by_crc32.entry(crc).or_insert_with(Vec::new).push(entry);
                 }
             }
         }
@@ -316,17 +313,21 @@ impl DatDatabase {
         Ok(DatDatabase { name, version, date, by_crc32, entry_count })
     }
 
+    /// Matches CRC32 first, then every MD5/SHA-1 present in each candidate.
+    /// An entry containing only CRC32 can match on CRC32 alone; this is not
+    /// signature authentication and does not compare the recorded file size.
     pub fn verify(&self, crc32: u32, md5: &str, sha1: &str) -> VerificationStatus {
         match self.by_crc32.get(&crc32) {
             None => VerificationStatus::NotInDatabase,
-            Some(entry) => {
-                let md5_ok = entry.md5.as_deref().map(|e| e == md5).unwrap_or(true);
-                let sha1_ok = entry.sha1.as_deref().map(|e| e == sha1).unwrap_or(true);
-                if md5_ok && sha1_ok {
-                    VerificationStatus::GoodDump { game_name: entry.game_name.clone() }
-                } else {
-                    VerificationStatus::BadDump { game_name: entry.game_name.clone() }
+            Some(entries) => {
+                for entry in entries {
+                    let md5_ok = entry.md5.as_deref().map(|e| e == md5).unwrap_or(true);
+                    let sha1_ok = entry.sha1.as_deref().map(|e| e == sha1).unwrap_or(true);
+                    if md5_ok && sha1_ok {
+                        return VerificationStatus::GoodDump { game_name: entry.game_name.clone() };
+                    }
                 }
+                VerificationStatus::BadDump { game_name: entries[0].game_name.clone() }
             }
         }
     }
@@ -341,6 +342,7 @@ impl VerificationStatus {
             }
             VerificationStatus::NotInDatabase => "❔ Not found in loaded DAT database".to_string(),
             VerificationStatus::NoDatLoaded => "— No DAT database loaded".to_string(),
+            VerificationStatus::NotChecked => "— Not checked (unclassified image)".to_string(),
         }
     }
 }
@@ -378,6 +380,23 @@ mod tests {
         let db = DatDatabase::load_from_str(SAMPLE_DAT).unwrap();
         let status = db.verify(0x1234_5678, "", "");
         assert_eq!(status, VerificationStatus::NotInDatabase);
+    }
+
+    #[test]
+    fn crc_collisions_preserve_all_entries() {
+        let xml = r#"<datafile><game name="First"><rom crc="deadbeef" md5="aaaa"/></game><game name="Second"><rom crc="deadbeef" md5="bbbb"/></game></datafile>"#;
+        let db = DatDatabase::load_from_str(xml).unwrap();
+        assert_eq!(db.verify(0xdeadbeef, "aaaa", ""), VerificationStatus::GoodDump { game_name: "First".into() });
+        assert_eq!(db.verify(0xdeadbeef, "bbbb", ""), VerificationStatus::GoodDump { game_name: "Second".into() });
+        assert!(matches!(db.verify(0xdeadbeef, "cccc", ""), VerificationStatus::BadDump { .. }));
+    }
+
+    #[test]
+    fn parses_dat_with_doctype_and_bom() {
+        let xml = "\u{feff}<?xml version=\"1.0\"?><!DOCTYPE datafile PUBLIC \"-//Logiqx//DTD ROM Management Datafile//EN\" \"http://www.logiqx.com/Dats/datafile.dtd\"><datafile><header><name>Nintendo - Nintendo 64 (BigEndian)</name></header><game name=\"G\"><rom name=\"g.z64\" size=\"1\" crc=\"00000001\"/></game></datafile>";
+        let db = DatDatabase::load_from_str(xml).unwrap();
+        assert_eq!(db.entry_count, 1);
+        assert_eq!(db.name, "Nintendo - Nintendo 64 (BigEndian)");
     }
 
     #[test]

@@ -9,6 +9,20 @@ on:
       tag:
         description: "Tag to build and release (e.g. v0.1.0)"
         required: true
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      source_ref:
+        required: true
+        type: string
+      channel:
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -19,8 +33,75 @@ env:
   APP_ID: io.github.derekturtleroe.Turtle64
 
 jobs:
+  prepare:
+    name: Validate release identity
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.meta.outputs.commit }}
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      channel: ${{ steps.meta.outputs.channel }}
+      stage: ${{ steps.meta.outputs.stage }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source_ref || inputs.tag || github.sha }}
+          fetch-depth: 0
+      - name: Validate tag, package version and source
+        id: meta
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_CHANNEL: ${{ inputs.channel || 'stable' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit="$(git rev-parse HEAD)"
+          if [[ "$RELEASE_CHANNEL" == stable ]]; then
+            [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "Invalid stable tag"; exit 1; }
+            version="${RELEASE_TAG#v}"
+            package_version="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')"
+            [[ "$version" == "$package_version" ]] || { echo "Tag does not match Cargo.toml version"; exit 1; }
+            [[ "$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}")" == "$commit" ]] || { echo "Tag does not point to source commit"; exit 1; }
+            if [[ "$version" == 0.* ]]; then RELEASE_CHANNEL=prealpha; fi
+          elif [[ "$RELEASE_CHANNEL" == nightly ]]; then
+            version="$RELEASE_VERSION"
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid nightly version"; exit 1; }
+            [[ "$RELEASE_TAG" =~ ^nightly-${version//./\\.}-r[0-9]+-a[0-9]+$ ]] || { echo "Nightly tag does not match version"; exit 1; }
+          else
+            echo "Invalid release channel"; exit 1
+          fi
+          package_version="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')"
+          if [[ "$package_version" == 0.* ]]; then stage=pre-alpha; else stage=post-1.0; fi
+          {
+            echo "commit=$commit"
+            echo "tag=$RELEASE_TAG"
+            echo "version=$version"
+            echo "channel=$RELEASE_CHANNEL"
+            echo "stage=$stage"
+          } >> "$GITHUB_OUTPUT"
+
+  verify:
+    name: Verify release source
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-verify
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - run: cargo test --locked
+
   build:
     name: Build (${{ matrix.os }})
+    needs: [prepare, verify]
     strategy:
       fail-fast: false
       matrix:
@@ -40,6 +121,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
 
       - name: Install Linux GUI dependencies
         if: runner.os == 'Linux'
@@ -57,6 +140,9 @@ jobs:
           key: release-${{ matrix.target }}
 
       - name: Build release binary
+        env:
+          TURTLE64_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          TURTLE64_RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
         run: cargo build --release --locked --target ${{ matrix.target }}
 
       - name: Package (Windows)
@@ -66,6 +152,7 @@ jobs:
           $stage = "stage"
           New-Item -ItemType Directory -Path $stage | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/${{ env.BIN_NAME }}.exe" "$stage/"
+          Copy-Item "target/${{ matrix.target }}/release/${{ env.BIN_NAME }}-cli.exe" "$stage/"
           Copy-Item "README.md" "$stage/"
           Copy-Item "LICENSE.md" "$stage/"
           Compress-Archive -Path "$stage/*" -DestinationPath "${{ matrix.artifact_name }}"
@@ -76,7 +163,7 @@ jobs:
         run: |
           stage="stage"
           mkdir -p "$stage"
-          cp "target/${{ matrix.target }}/release/${{ env.BIN_NAME }}" "$stage/"
+          cp "target/${{ matrix.target }}/release/${{ env.BIN_NAME }}" "target/${{ matrix.target }}/release/${{ env.BIN_NAME }}-cli" "$stage/"
           cp README.md LICENSE.md "$stage/"
           if [[ "${{ runner.os }}" == "macOS" ]]; then
             (cd "$stage" && zip -r "../${{ matrix.artifact_name }}" .)
@@ -91,11 +178,15 @@ jobs:
           path: ${{ matrix.artifact_name }}
           if-no-files-found: error
 
-  linux-deb-rpm:
-    name: Build Linux .deb / .rpm
+  linux-deb:
+    name: Build Linux .deb
+    needs: [prepare, verify]
+    if: needs.prepare.outputs.channel != 'nightly'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
 
       - name: Install Linux GUI dependencies
         run: |
@@ -107,26 +198,24 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          key: release-linux-deb-rpm
+          key: release-linux-deb
 
-      - name: Install cargo-deb and cargo-generate-rpm
+      - name: Install cargo-deb
         uses: taiki-e/install-action@v2
         with:
-          tool: cargo-deb,cargo-generate-rpm
+          tool: cargo-deb
 
       - name: Build release binary
+        env:
+          TURTLE64_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          TURTLE64_RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
         run: cargo build --release --locked
 
       - name: Build .deb
         run: cargo deb --no-build
 
-      - name: Build .rpm
-        run: cargo generate-rpm
-
-      - name: Rename packages
-        run: |
-          mv target/debian/*.deb turtle64-x86_64.deb
-          mv target/generate-rpm/*.rpm turtle64-x86_64.rpm
+      - name: Rename package
+        run: mv target/debian/*.deb turtle64-x86_64.deb
 
       - name: Upload .deb
         uses: actions/upload-artifact@v7
@@ -135,18 +224,59 @@ jobs:
           path: turtle64-x86_64.deb
           if-no-files-found: error
 
+  linux-rpm:
+    name: Build Linux .rpm
+    needs: [prepare, verify]
+    if: needs.prepare.outputs.channel != 'nightly'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+
+      - name: Install Linux GUI dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev \
+            libxcb-xfixes0-dev libxkbcommon-dev libssl-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-linux-rpm
+
+      - name: Install cargo-generate-rpm
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-generate-rpm
+
+      - name: Build release binary
+        env:
+          TURTLE64_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          TURTLE64_RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
+        run: cargo build --release --locked
+
+      - name: Build .rpm
+        run: cargo generate-rpm
+
+      - name: Rename package
+        run: mv target/generate-rpm/*.rpm turtle64-x86_64.rpm
+
       - name: Upload .rpm
         uses: actions/upload-artifact@v7
         with:
           name: turtle64-x86_64.rpm
           path: turtle64-x86_64.rpm
           if-no-files-found: error
-
   linux-appimage:
     name: Build Linux .AppImage
+    needs: [prepare, verify]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
 
       - name: Install Linux GUI dependencies
         run: |
@@ -161,6 +291,9 @@ jobs:
           key: release-linux-appimage
 
       - name: Build release binary
+        env:
+          TURTLE64_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          TURTLE64_RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
         run: cargo build --release --locked
 
       - name: Download linuxdeploy
@@ -197,12 +330,16 @@ jobs:
 
   linux-flatpak:
     name: Build Linux .flatpak
+    needs: [prepare, verify]
+    if: needs.prepare.outputs.channel != 'nightly'
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-26.08
       options: --privileged
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
 
       - name: Generate cargo-sources.json
         run: |
@@ -211,6 +348,13 @@ jobs:
             https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/master/cargo/flatpak-cargo-generator.py
           python3 flatpak-cargo-generator.py Cargo.lock -o packaging/flatpak/cargo-sources.json
 
+      - name: Embed release identity
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
+        run: |
+          python3 -c 'import os, pathlib; p = pathlib.Path("packaging/flatpak/io.github.derekturtleroe.Turtle64.yml"); s = p.read_text(); marker = "        CARGO_NET_OFFLINE: \"true\"\n"; assert s.count(marker) == 1; p.write_text(s.replace(marker, marker + "        TURTLE64_RELEASE_VERSION: \"" + os.environ["RELEASE_VERSION"] + "\"\n        TURTLE64_RELEASE_CHANNEL: \"" + os.environ["RELEASE_CHANNEL"] + "\"\n"))'
+
       - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
           bundle: turtle64-x86_64.flatpak
@@ -218,9 +362,102 @@ jobs:
           cache-key: flatpak-builder-release-${{ github.sha }}
           artifact-name: turtle64-x86_64.flatpak
 
+  windows-installer:
+    name: Build Windows installer
+    needs: [prepare, verify]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-windows-installer
+
+      - name: Build release binaries
+        env:
+          TURTLE64_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          TURTLE64_RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
+        run: cargo build --release --locked
+
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Build installer
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
+        run: |
+          $args = @("/DAppVersion=$env:RELEASE_VERSION")
+          if ($env:RELEASE_CHANNEL -eq 'nightly') { $args += '/DNightly' }
+          if ($env:RELEASE_CHANNEL -eq 'prealpha') { $args += '/DPreAlpha' }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" @args packaging\windows\turtle64.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: turtle64-windows-x86_64-setup.exe
+          path: dist/turtle64-windows-x86_64-setup.exe
+          if-no-files-found: error
+
+  macos-dmg:
+    name: Build macOS .dmg (${{ matrix.arch }})
+    needs: [prepare, verify]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            target: x86_64-apple-darwin
+          - arch: aarch64
+            target: aarch64-apple-darwin
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-dmg-${{ matrix.target }}
+
+      - name: Build release binaries
+        env:
+          TURTLE64_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          TURTLE64_RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Build .app and .dmg
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          bash packaging/macos/build-dmg.sh "$RELEASE_VERSION" "${{ matrix.target }}" "turtle64-macos-${{ matrix.arch }}.dmg"
+
+      - name: Upload .dmg
+        uses: actions/upload-artifact@v7
+        with:
+          name: turtle64-macos-${{ matrix.arch }}.dmg
+          path: turtle64-macos-${{ matrix.arch }}.dmg
+          if-no-files-found: error
+
   release:
     name: Publish GitHub Release
-    needs: [build, linux-deb-rpm, linux-appimage, linux-flatpak]
+    needs: [prepare, build, linux-deb, linux-rpm, linux-appimage, linux-flatpak, windows-installer, macos-dmg]
+    if: >-
+      always() && needs.prepare.result == 'success' &&
+      needs.build.result == 'success' && needs.linux-appimage.result == 'success' &&
+      needs.windows-installer.result == 'success' && needs.macos-dmg.result == 'success' &&
+      (needs.prepare.outputs.channel == 'nightly' ||
+       (needs.linux-deb.result == 'success' && needs.linux-rpm.result == 'success' && needs.linux-flatpak.result == 'success'))
     runs-on: ubuntu-latest
     steps:
       - name: Download all artifacts
@@ -229,9 +466,37 @@ jobs:
           path: artifacts
           merge-multiple: true
 
+      - name: Check expected release assets
+        env:
+          CHANNEL: ${{ needs.prepare.outputs.channel }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=(turtle64-windows-x86_64.zip turtle64-windows-x86_64-setup.exe turtle64-macos-x86_64.zip turtle64-macos-aarch64.zip turtle64-macos-x86_64.dmg turtle64-macos-aarch64.dmg turtle64-linux-x86_64.tar.gz turtle64-x86_64.AppImage)
+          if [[ "$CHANNEL" != nightly ]]; then files+=(turtle64-x86_64.deb turtle64-x86_64.rpm turtle64-x86_64.flatpak); fi
+          for file in "${files[@]}"; do test -f "artifacts/$file" || { echo "Missing release asset: $file"; exit 1; }; done
+
       - name: Create/update release with assets
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ inputs.tag || github.ref_name }}
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          target_commitish: ${{ needs.prepare.outputs.commit }}
+          name: ${{ needs.prepare.outputs.stage == 'pre-alpha' && format('Pre-alpha {0}', needs.prepare.outputs.tag) || needs.prepare.outputs.tag }}
+          prerelease: ${{ needs.prepare.outputs.channel != 'stable' }}
+          make_latest: ${{ needs.prepare.outputs.channel == 'stable' }}
+          overwrite_files: false
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: artifacts/*
+
+  winget:
+    name: Publish to winget
+    needs: [prepare, release]
+    if: needs.prepare.outputs.channel != 'prealpha'
+    uses: ./.github/workflows/winget.yml
+    with:
+      tag: ${{ needs.prepare.outputs.tag }}
+      version: ${{ needs.prepare.outputs.version }}
+      channel: ${{ needs.prepare.outputs.channel }}
+      source_ref: ${{ needs.prepare.outputs.commit }}
+    secrets: inherit

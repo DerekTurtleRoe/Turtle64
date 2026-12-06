@@ -1,4 +1,8 @@
 /target
+# Locally supplied game dumps must not be committed
+/dumps/
+# Locally supplied private reference checkout
+/docs/
 
 # IDE/editor
 .vscode/
@@ -22,3 +26,8 @@ AppDir/
 # Generated at packaging-CI time from Cargo.lock; never commit (would go stale immediately)
 packaging/flatpak/cargo-sources.json
 
+# cargo-fuzz output
+/fuzz/target
+/fuzz/corpus
+/fuzz/artifacts
+/fuzz/Cargo.lock

@@ -1,0 +1,145 @@
+name: winget
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      channel:
+        required: true
+        type: string
+      source_ref:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Published release tag"
+        required: true
+      version:
+        description: "Installer version (for example 1.0.0 or 2026.12.4.11)"
+        required: true
+      channel:
+        type: choice
+        options: [stable, nightly]
+        required: true
+  pull_request:
+    paths:
+      - "packaging/winget/**"
+      - "packaging/windows/**"
+      - ".github/workflows/winget.yml"
+      - ".github/workflows/release.yml"
+      - ".github/workflows/nightly.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  installer-smoke:
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: winget-installer-smoke
+      - run: cargo build --locked --bins
+      - run: choco install innosetup --no-progress -y
+      - name: Compile each installer identity
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          $bins = (Resolve-Path target\debug).Path
+          $cases = @(
+            @{ name = 'stable'; version = '1.0.0'; define = '' },
+            @{ name = 'prealpha'; version = '0.1.0'; define = '/DPreAlpha' },
+            @{ name = 'nightly'; version = '2026.12.4.11'; define = '/DNightly' }
+          )
+          foreach ($case in $cases) {
+            $args = @('/Qp', "/O$env:RUNNER_TEMP", "/F$($case.name)", "/DBinDir=$bins", "/DAppVersion=$($case.version)")
+            if ($case.define) { $args += $case.define }
+            & $iscc @args packaging\windows\turtle64.iss
+            if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed: $($case.name)" }
+          }
+
+  render:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        validation_channel: [stable, nightly]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source_ref || github.sha }}
+      - name: Test manifest rendering
+        if: github.event_name == 'pull_request' && matrix.validation_channel == 'stable'
+        shell: pwsh
+        run: ./packaging/winget/test-render.ps1
+      - name: Render and validate manifests
+        id: manifest
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          CHANNEL: ${{ inputs.channel }}
+          TAG: ${{ inputs.tag }}
+          VERSION: ${{ inputs.version }}
+          VALIDATION_CHANNEL: ${{ matrix.validation_channel }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:EVENT_NAME -eq 'pull_request') {
+            $channel = $env:VALIDATION_CHANNEL
+            if ($channel -eq 'stable') { $version = '1.0.0'; $tag = 'v1.0.0' }
+            else { $version = '2026.12.4.11'; $tag = 'nightly-2026.12.4.11-r1-a1' }
+            $sha = '0' * 64
+          } else {
+            if ($env:CHANNEL -ne $env:VALIDATION_CHANNEL) {
+              "skip=true" >> $env:GITHUB_OUTPUT
+              exit 0
+            }
+            if ($env:REPOSITORY -ine 'derekturtleroe/Turtle64') { throw 'Manifests target the canonical Turtle64 repository only.' }
+            $channel = $env:CHANNEL
+            $version = $env:VERSION
+            $tag = $env:TAG
+            $url = "https://github.com/derekturtleroe/Turtle64/releases/download/$tag/turtle64-windows-x86_64-setup.exe"
+            Invoke-WebRequest $url -OutFile setup.exe
+            $sha = (Get-FileHash setup.exe -Algorithm SHA256).Hash
+          }
+          $dir = & ./packaging/winget/render.ps1 -Channel $channel -Version $version -Tag $tag -Sha256 $sha -OutputRoot manifests
+          winget validate --manifest "$dir"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "dir=$dir" >> $env:GITHUB_OUTPUT
+          "skip=false" >> $env:GITHUB_OUTPUT
+
+      - name: Upload rendered manifests
+        if: steps.manifest.outputs.skip == 'false'
+        uses: actions/upload-artifact@v7
+        with:
+          name: winget-${{ matrix.validation_channel }}-manifests
+          path: manifests
+          if-no-files-found: error
+
+      - uses: actions/setup-dotnet@v5
+        if: github.event_name != 'pull_request' && steps.manifest.outputs.skip == 'false'
+        with:
+          dotnet-version: 6.0.x
+
+      - name: Submit manifest to winget-pkgs
+        if: github.event_name != 'pull_request' && steps.manifest.outputs.skip == 'false'
+        shell: pwsh
+        env:
+          WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          MANIFEST_DIR: ${{ steps.manifest.outputs.dir }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not $env:WINGET_CREATE_GITHUB_TOKEN) { throw 'WINGET_TOKEN is required to submit the manifest; the rendered manifest is available as an artifact.' }
+          Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+          ./wingetcreate.exe submit --no-open "$env:MANIFEST_DIR"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

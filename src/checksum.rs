@@ -1,17 +1,10 @@
 //! Legacy IPL3 boot-code "check code" (commonly, though inaccurately, called
 //! "CRC1/CRC2" or "CRC Hi/CRC Lo"; it is not a true CRC) used by
-//! older emulators and ROM databases, plus CIC boot-chip identification.
-//!
-//! This reimplements the long-standing, widely published N64 checksum
-//! algorithm (the same rolling-checksum construction used by IPL3 itself to
-//! validate a ROM before booting it, originally documented publicly as
-//! "n64crc" and reproduced by countless independent tools since). All
-//! computation here expects big-endian normalized ROM data.
+//! older emulators and ROM databases, plus IPL3 compatibility identification.
+//! Check codes are calculated by `ipl3checksum` from big-endian ROM data.
 
 use sha1::{Digest, Sha1};
 
-const CHECKSUM_START: usize = 0x0000_1000;
-const CHECKSUM_LENGTH: usize = 0x0010_0000;
 const HEADER_SIZE: usize = 0x40;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,11 +17,19 @@ pub enum Cic {
     Cic6106,
     Cic7102,
     Cic5101,
+    /// Matched against an IPL3 fingerprint, not a physical CIC.
+    Cic5167,
+    Cic5167Tentative,
     Cic8303,
+    Cic8303Tentative,
+    Cic8401,
+    Cic8401Tentative,
+    Cic8501,
+    Cic8501Tentative,
     CicIque,
     CicHw1,
     /// One of libdragon's open-source IPL3 releases
-    /// (https://github.com/DragonMinded/libdragon/tree/trunk/boot). Every
+    /// (<https://github.com/DragonMinded/libdragon/tree/trunk/boot>). Every
     /// production build is GPU-bruteforced so its checksum matches
     /// CIC-NUS-6102, which is why it boots on real hardware/accurate
     /// emulators without a matching physical CIC - but the actual IPL3
@@ -49,7 +50,14 @@ impl Cic {
             Cic::Cic6106 => "CIC-NUS-6106 / 7106",
             Cic::Cic7102 => "CIC-NUS-7102 (PAL)",
             Cic::Cic5101 => "CIC-NUS-5101 (Aleck64 arcade)",
-            Cic::Cic8303 => "CIC-NUS-8303 (Aleck64 / Pokémon Stadium JPN)",
+            Cic::Cic5167 => "CIC-5167-compatible IPL3 (64DD cartridge conversion; fingerprint)",
+            Cic::Cic5167Tentative => "CIC-5167-compatible IPL3 (64DD cartridge conversion; tentative word sum)",
+            Cic::Cic8303 => "CIC-NUS-8303-compatible IPL3 (64DD retail JPN; fingerprint)",
+            Cic::Cic8303Tentative => "CIC-NUS-8303 (64DD retail IPL; tentative)",
+            Cic::Cic8401 => "CIC-NUS-8401-compatible IPL3 (64DD development JPN; fingerprint)",
+            Cic::Cic8401Tentative => "CIC-NUS-8401 (64DD development IPL; tentative word sum)",
+            Cic::Cic8501 => "CIC-NUS-8501?-compatible IPL3 (64DD retail USA; fingerprint)",
+            Cic::Cic8501Tentative => "CIC-NUS-8501? (64DD USA IPL; tentative word sum)",
             Cic::CicIque => "iQue Player",
             Cic::CicHw1 => "Development / HW1",
             Cic::LibdragonIpl3(label) => label,
@@ -57,12 +65,16 @@ impl Cic {
         }
     }
 
-    fn seed(&self) -> Option<u32> {
+    fn checksum_kind(&self) -> Option<ipl3checksum::CICKind> {
+        use ipl3checksum::CICKind;
         match self {
-            Cic::Cic6101 | Cic::Cic6102 | Cic::Cic7102 | Cic::LibdragonIpl3(_) => Some(0xF8CA_4DDC),
-            Cic::Cic6103 => Some(0xA388_6759),
-            Cic::Cic6105 => Some(0xDF26_F436),
-            Cic::Cic6106 => Some(0x1FEA_617A),
+            Cic::Cic6101 => Some(CICKind::CIC_6101),
+            Cic::Cic6102 | Cic::LibdragonIpl3(_) => Some(CICKind::CIC_6102_7101),
+            Cic::Cic7102 => Some(CICKind::CIC_7102),
+            Cic::Cic6103 => Some(CICKind::CIC_X103),
+            Cic::Cic6105 => Some(CICKind::CIC_X105),
+            Cic::Cic6106 => Some(CICKind::CIC_X106),
+            Cic::Cic5101 => Some(CICKind::CIC_5101),
             _ => None,
         }
     }
@@ -107,8 +119,8 @@ const LIBDRAGON_IPL3_FINGERPRINTS: &[([u8; 20], &str)] = &[
     ),
 ];
 
-/// Identifies the CIC boot chip by SHA-1 (and fallback CRC32) of the IPL3
-/// boot-code region (bytes 0x40..0x1000, 0xFC0 bytes).
+/// Identifies IPL3 compatibility, not the physical CIC chip, using SHA-1,
+/// fallback CRC32 and tentative 64DD IPL3 word sums of bytes 0x40..0x1000.
 pub fn identify_cic(be_data: &[u8]) -> Cic {
     if be_data.len() < 0x1000 {
         return Cic::Unknown;
@@ -141,8 +153,17 @@ pub fn identify_cic(be_data: &[u8]) -> Cic {
         [0xb6, 0x60, 0x57, 0xa5, 0xc1, 0xba, 0x05, 0xb6, 0x64, 0x2b, 0x0a, 0x54, 0xef, 0x61, 0x74, 0xac, 0x2e, 0x84, 0x9f, 0xe9] => {
             Cic::Cic5101
         }
+        [0xda, 0x12, 0x7a, 0x57, 0xfe, 0x8f, 0x9d, 0xc6, 0x96, 0xb8, 0x02, 0x3a, 0x45, 0x20, 0x4c, 0x7d, 0x86, 0xfc, 0x7e, 0x5e] => {
+            Cic::Cic5167
+        }
         [0x5e, 0xa7, 0xfc, 0x32, 0x74, 0xbe, 0x01, 0x12, 0x1c, 0xfb, 0x20, 0xad, 0x6c, 0x9e, 0x60, 0x85, 0xd6, 0x32, 0x79, 0xbe] => {
             Cic::Cic8303
+        }
+        [0xa0, 0x3e, 0x76, 0x0d, 0xdb, 0x99, 0xbd, 0x97, 0x8b, 0x25, 0x8f, 0xc2, 0x06, 0xfa, 0xe8, 0x84, 0x3f, 0x46, 0xbc, 0x57] => {
+            Cic::Cic8401
+        }
+        [0x6d, 0x35, 0x3a, 0xb5, 0xee, 0x32, 0x28, 0x2f, 0x83, 0x68, 0x1a, 0x40, 0x83, 0x00, 0x4f, 0x95, 0x35, 0xa6, 0xc7, 0x5e] => {
+            Cic::Cic8501
         }
         [0x17, 0x6d, 0x20, 0xcd, 0x8b, 0x0f, 0x7e, 0x24, 0x5b, 0x3d, 0x4e, 0x02, 0x7e, 0x78, 0x95, 0x52, 0x01, 0xe7, 0xee, 0x5c] => {
             Cic::CicIque
@@ -162,59 +183,40 @@ pub fn identify_cic(be_data: &[u8]) -> Cic {
                 0x0B05_0EE0 => Cic::Cic6103,
                 0x98BC_2C86 => Cic::Cic6105,
                 0xACC8_580A => Cic::Cic6106,
-                _ => Cic::Unknown,
+                0x009E_9EA3 => Cic::Cic7102,
+                _ => identify_dd_word_sum(bootcode),
             }
         }
     }
 }
 
-/// Computes the legacy CRC1/CRC2 checksum pair against the given ROM data
-/// (must be big-endian normalized) using the given CIC's seed. Returns
-/// `None` if the CIC couldn't provide a seed or the ROM is too small.
+// These emulator fingerprints are sums, not authentication checksums:
+// https://github.com/mupen64plus/mupen64plus-core/blob/f215da56a150683005813e6795ed473a4d45bf2f/src/device/pif/cic.c
+fn identify_dd_word_sum(bootcode: &[u8]) -> Cic {
+    let sum: u64 = bootcode.as_chunks::<4>().0.iter().map(|w| u64::from(u32::from_be_bytes(*w))).sum();
+    match sum {
+        0x0000_0105_3BC1_9870 => Cic::Cic5167Tentative,
+        0x0000_00D2_E53E_F008 => Cic::Cic8303Tentative,
+        0x0000_00D2_E53E_F39F => Cic::Cic8401Tentative,
+        0x0000_00D2_E53E_5DDA => Cic::Cic8501Tentative,
+        _ => Cic::Unknown,
+    }
+}
+
+/// Computes the IPL3 header check code for supported cartridge boot code.
+/// 64DD IPLs and converted boot code require different, unverified schemes.
 pub fn calc_crc(be_data: &[u8], cic: Cic) -> Option<(u32, u32)> {
-    let seed = cic.seed()?;
-    if be_data.len() < CHECKSUM_START + CHECKSUM_LENGTH {
-        return None;
+    cic.checksum_kind()?.calculate_checksum(be_data).ok()
+}
+
+/// End of the cartridge checksum range, exclusive.
+pub fn checksum_region_end(be_data: &[u8], cic: Cic) -> usize {
+    let long_5101 = cic == Cic::Cic5101 && be_data.get(0x08..0x0c).is_some_and(|entry| entry == 0x8010_0400u32.to_be_bytes());
+    if long_5101 {
+        0x3ff000
+    } else {
+        0x101000
     }
-
-    let (mut t1, mut t2, mut t3, mut t4, mut t5, mut t6) = (seed, seed, seed, seed, seed, seed);
-
-    let mut rel: usize = 0;
-    while rel < CHECKSUM_LENGTH {
-        let off = CHECKSUM_START + rel;
-        let d = u32::from_be_bytes(be_data[off..off + 4].try_into().unwrap());
-
-        if t6.wrapping_add(d) < t6 {
-            t4 = t4.wrapping_add(1);
-        }
-        t6 = t6.wrapping_add(d);
-        t3 ^= d;
-        let r = d.rotate_left(d & 0x1F);
-        t5 = t5.wrapping_add(r);
-        if t2 > d {
-            t2 ^= r;
-        } else {
-            t2 ^= t6 ^ d;
-        }
-
-        if cic == Cic::Cic6105 {
-            let addr = HEADER_SIZE + 0x0710 + (rel & 0xFF);
-            let word = u32::from_be_bytes(be_data[addr..addr + 4].try_into().unwrap());
-            t1 = t1.wrapping_add(word ^ d);
-        } else {
-            t1 = t1.wrapping_add(t5 ^ d);
-        }
-
-        rel += 4;
-    }
-
-    let (crc1, crc2) = match cic {
-        Cic::Cic6103 => ((t6 ^ t4).wrapping_add(t3), (t5 ^ t2).wrapping_add(t1)),
-        Cic::Cic6106 => (t6.wrapping_mul(t4).wrapping_add(t3), t5.wrapping_mul(t2).wrapping_add(t1)),
-        _ => (t6 ^ t4 ^ t3, t5 ^ t2 ^ t1),
-    };
-
-    Some((crc1, crc2))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -257,13 +259,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn seeds_present() {
-        assert!(Cic::Cic6102.seed().is_some());
-        assert!(Cic::Cic7102.seed().is_some());
-        assert!(Cic::Cic5101.seed().is_none());
-        assert!(Cic::Cic8303.seed().is_none());
-        assert!(Cic::CicIque.seed().is_none());
-        assert!(Cic::Unknown.seed().is_none());
+    fn unsupported_checksums_are_not_guessed() {
+        assert!(Cic::Cic5101.checksum_kind().is_some());
+        for cic in [
+            Cic::Cic5167,
+            Cic::Cic5167Tentative,
+            Cic::Cic8303,
+            Cic::Cic8303Tentative,
+            Cic::Cic8401,
+            Cic::Cic8401Tentative,
+            Cic::Cic8501,
+            Cic::Cic8501Tentative,
+            Cic::CicIque,
+            Cic::Unknown,
+        ] {
+            assert!(cic.checksum_kind().is_none());
+        }
     }
 
     #[test]
@@ -271,6 +282,56 @@ mod tests {
         let data = vec![0u8; 0x1000];
         // Test with unknown initially
         assert_eq!(identify_cic(&data), Cic::Unknown);
+    }
+
+    #[test]
+    fn tentative_dd_word_sums_are_distinct_from_verified_fingerprints() {
+        for (sum, expected) in [
+            (0x105_3bc1_9870u64, Cic::Cic5167Tentative),
+            (0xd2_e53e_f008, Cic::Cic8303Tentative),
+            (0xd2_e53e_f39f, Cic::Cic8401Tentative),
+            (0xd2_e53e_5dda, Cic::Cic8501Tentative),
+        ] {
+            let mut rom = vec![0; 0x1000];
+            let mut remaining = sum;
+            for word in rom[0x40..].as_chunks_mut::<4>().0 {
+                let part = remaining.min(u32::MAX as u64) as u32;
+                word.copy_from_slice(&part.to_be_bytes());
+                remaining -= u64::from(part);
+            }
+            assert_eq!(remaining, 0);
+            assert_eq!(identify_cic(&rom), expected);
+        }
+    }
+
+    #[test]
+    fn cic_5101_short_and_long_check_codes_and_boundaries() {
+        let mut rom = vec![0; 0x3ff000];
+        // Independently calculated for zero words from the published 5101
+        // accumulator seed and additive final reduction.
+        assert_eq!(calc_crc(&rom, Cic::Cic5101), Some((0x9510_4fdd, 0xd484_4fdd)));
+        assert_eq!(checksum_region_end(&rom, Cic::Cic5101), 0x101000);
+        rom[8..12].copy_from_slice(&0x8010_0400u32.to_be_bytes());
+        assert_eq!(calc_crc(&rom, Cic::Cic5101), Some((0x9510_4fdd, 0x1061_67dd)));
+        assert_eq!(checksum_region_end(&rom, Cic::Cic5101), 0x3ff000);
+        assert_eq!(calc_crc(&rom[..0x3fefff], Cic::Cic5101), None);
+        rom[0x200000] = 1;
+        assert_ne!(calc_crc(&rom, Cic::Cic5101), Some((0x9510_4fdd, 0x1061_67dd)));
+    }
+
+    #[test]
+    fn cartridge_check_codes_handle_word_equal_to_seed() {
+        for (cic, seed, expected) in [
+            (Cic::Cic6102, 0xf8ca_4ddcu32, (0x095e_d665, 0xd4e4_0130)),
+            (Cic::Cic6103, 0xa388_6759, (0xe498_a9e8, 0x689c_1e60)),
+            (Cic::Cic6105, 0xdf26_f436, (0x616b_1c5b, 0x8002_6814)),
+            (Cic::Cic6106, 0x1fea_617a, (0xc84b_5c48, 0x049f_ee01)),
+            (Cic::Cic5101, 0x9510_4fdd, (0xbf30_d064, 0xe760_2c08)),
+        ] {
+            let mut rom = vec![0; 0x101000];
+            rom[0x1000..0x1004].copy_from_slice(&seed.to_be_bytes());
+            assert_eq!(calc_crc(&rom, cic), Some(expected), "{cic:?}");
+        }
     }
 
     #[test]

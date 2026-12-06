@@ -1,7 +1,7 @@
 //! 64DD-specific CIC (boot/security chip) identification.
 //!
 //! Values sourced from LuigiBlood's 64dd wiki "CIC" page
-//! (https://github.com/LuigiBlood/64dd/wiki/CIC), which lists the CIC chips
+//! (<https://github.com/LuigiBlood/64dd/wiki/CIC>), which lists the CIC chips
 //! used by the 64DD's own IPL firmware (as opposed to per-cartridge CICs,
 //! already handled in `checksum.rs`).
 
@@ -29,7 +29,7 @@ impl DdCic {
             DdCic::Cic8302 => "CIC-8302 (64DD IPL, JPN cart, early)",
             DdCic::Cic8303 => "CIC-8303 (64DD IPL, JPN retail)",
             DdCic::Cic8401 => "CIC-8401 (64DD IPL, JPN development)",
-            DdCic::Cic8501 => "CIC-8501 (64DD IPL, USA retail)",
+            DdCic::Cic8501 => "CIC-8501? (64DD IPL, USA retail)",
             DdCic::Unknown => "Unknown / unidentified 64DD CIC",
         }
     }

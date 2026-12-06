@@ -1,0 +1,54 @@
+name: Nightly release
+
+on:
+  schedule:
+    - cron: "20 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nightly-release
+  cancel-in-progress: false
+
+jobs:
+  identity:
+    runs-on: ubuntu-latest
+    outputs:
+      source_ref: ${{ steps.meta.outputs.source_ref }}
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - id: meta
+        shell: bash
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ID: ${{ github.run_id }}
+          ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          # A new attempt gets a new immutable version and tag; never replace
+          # an installer already referenced by a published winget manifest.
+          sequence=$((RUN_NUMBER * 10 + ATTEMPT))
+          (( ATTEMPT < 10 && sequence <= 65535 )) || { echo "Nightly version sequence exhausted"; exit 1; }
+          version="$(date -u +%-Y.%-m.%-d).${sequence}"
+          tag="nightly-${version}-r${RUN_ID}-a${ATTEMPT}"
+          {
+            echo "source_ref=$(git rev-parse HEAD)"
+            echo "tag=$tag"
+            echo "version=$version"
+          } >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: identity
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.identity.outputs.tag }}
+      version: ${{ needs.identity.outputs.version }}
+      source_ref: ${{ needs.identity.outputs.source_ref }}
+      channel: nightly
+    secrets: inherit

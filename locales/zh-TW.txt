@@ -1,0 +1,30 @@
+Single ROM|||單一 ROM
+Patch|||修補
+Compare|||比較
+Batch|||批次處理
+64DD Disk|||64DD 磁碟
+Log|||記錄
+Settings|||設定
+About|||關於
+Appearance|||外觀
+Theme|||主題
+System|||跟隨系統
+Light|||淺色
+Dark|||深色
+Color scheme|||配色方案
+Custom accent color|||自訂強調色
+Language|||語言
+Automatic (system)|||自動（系統）
+Check GitHub for new releases on startup|||啟動時檢查 GitHub 上的新版本
+Check now|||立即檢查
+Filter by title, DAT name or path…|||依標題、DAT 名稱或路徑篩選…
+Show only flagged files|||僅顯示已標記的檔案
+Scan summary|||掃描摘要
+Export combined file…|||匯出合併檔案…
+Export one file per ROM…|||為每個 ROM 匯出一個檔案…
+Refresh|||重新整理
+Copy|||複製
+Clear|||清除
+Errors only|||僅錯誤
+Custom|||自訂
+Settings are saved automatically.|||設定會自動儲存。

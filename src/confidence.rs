@@ -4,7 +4,8 @@
 //! whether header fields look sane, whether the header CRCs match the ROM
 //! contents, and whether the ROM is in a loaded No-Intro DAT. A ROM can look
 //! perfect and still be a bad dump (or look odd and be a legitimate homebrew
-//! or prototype), so only a No-Intro match should be treated as conclusive.
+//! or prototype). A DAT match depends on the trustworthiness of its entry and
+//! the hashes it provides; it is not signature authentication.
 
 use crate::checksum::PiTimingsStatus;
 use crate::dat::VerificationStatus;
@@ -36,6 +37,7 @@ impl Severity {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ConfidenceLevel {
+    Unknown,
     VeryLow,
     Low,
     Medium,
@@ -46,6 +48,7 @@ pub enum ConfidenceLevel {
 impl ConfidenceLevel {
     pub fn label(self) -> &'static str {
         match self {
+            ConfidenceLevel::Unknown => "Not assessed",
             ConfidenceLevel::VeryHigh => "Very high confidence",
             ConfidenceLevel::High => "High confidence",
             ConfidenceLevel::Medium => "Medium confidence",
@@ -80,7 +83,15 @@ impl Assessment {
     }
 }
 
+/// Rates a classified ROM heuristically; unclassified images are not assessed.
 pub fn assess(rom: &RomInfo) -> Assessment {
+    if rom.unclassified {
+        return Assessment {
+            checks: vec![check("Game-specific checks", Severity::Unknown, "Not assessed for an unclassified image")],
+            level: ConfidenceLevel::Unknown,
+            score: 0.0,
+        };
+    }
     assess_parts(rom.header.as_ref(), rom.pi_timings_status, rom.checksum_valid, &rom.verification)
 }
 
@@ -119,7 +130,7 @@ pub fn assess_parts(
     checks.push(match checksum_valid {
         Some(true) => check("Check code", Severity::Good, "Calculated values match the header"),
         Some(false) => check("Check code", Severity::Bad, "Calculated values do NOT match the header"),
-        None => check("Check code", Severity::Warn, "Could not be calculated (unrecognized CIC or truncated ROM)"),
+        None => check("Check code", Severity::Warn, "Could not be calculated (unknown or unsupported IPL3, or truncated ROM)"),
     });
 
     checks.push(match verification {
@@ -127,6 +138,7 @@ pub fn assess_parts(
         VerificationStatus::BadDump { .. } => check("No-Intro", Severity::Bad, "Matches an entry but a stronger hash disagrees"),
         VerificationStatus::NotInDatabase => check("No-Intro", Severity::Warn, "Not found in the loaded DAT(s)"),
         VerificationStatus::NoDatLoaded => check("No-Intro", Severity::Unknown, "No DAT loaded; not counted"),
+        VerificationStatus::NotChecked => check("No-Intro", Severity::Unknown, "Not checked for an unclassified image"),
     });
 
     let (mut sum, mut total) = (0.0f32, 0.0f32);

@@ -1,0 +1,30 @@
+Single ROM|||Tek ROM
+Patch|||Yama
+Compare|||Karşılaştır
+Batch|||Toplu
+64DD Disk|||64DD Diski
+Log|||Günlük
+Settings|||Ayarlar
+About|||Hakkında
+Appearance|||Görünüm
+Theme|||Tema
+System|||Sistem
+Light|||Açık
+Dark|||Koyu
+Color scheme|||Renk şeması
+Custom accent color|||Özel vurgu rengi
+Language|||Dil
+Automatic (system)|||Otomatik (sistem)
+Check GitHub for new releases on startup|||Başlangıçta GitHub'da yeni sürümleri denetle
+Check now|||Şimdi denetle
+Filter by title, DAT name or path…|||Başlığa, DAT adına veya yola göre filtrele…
+Show only flagged files|||Yalnızca işaretli dosyaları göster
+Scan summary|||Tarama özeti
+Export combined file…|||Birleşik dosyayı dışa aktar…
+Export one file per ROM…|||ROM başına bir dosya dışa aktar…
+Refresh|||Yenile
+Copy|||Kopyala
+Clear|||Temizle
+Errors only|||Yalnızca hatalar
+Custom|||Özel
+Settings are saved automatically.|||Ayarlar otomatik olarak kaydedilir.

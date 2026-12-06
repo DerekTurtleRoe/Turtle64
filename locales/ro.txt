@@ -1,0 +1,30 @@
+Single ROM|||ROM individual
+Patch|||Patch
+Compare|||Comparare
+Batch|||Lot
+64DD Disk|||Disc 64DD
+Log|||Jurnal
+Settings|||Setări
+About|||Despre
+Appearance|||Aspect
+Theme|||Temă
+System|||Sistem
+Light|||Luminos
+Dark|||Întunecat
+Color scheme|||Schemă de culori
+Custom accent color|||Culoare de accent personalizată
+Language|||Limbă
+Automatic (system)|||Automat (sistem)
+Check GitHub for new releases on startup|||Caută versiuni noi pe GitHub la pornire
+Check now|||Verifică acum
+Filter by title, DAT name or path…|||Filtrează după titlu, nume DAT sau cale…
+Show only flagged files|||Afișează doar fișierele marcate
+Scan summary|||Rezumatul scanării
+Export combined file…|||Exportă fișier combinat…
+Export one file per ROM…|||Exportă un fișier pentru fiecare ROM…
+Refresh|||Reîmprospătează
+Copy|||Copiază
+Clear|||Șterge
+Errors only|||Doar erori
+Custom|||Personalizat
+Settings are saved automatically.|||Setările se salvează automat.

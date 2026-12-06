@@ -1,0 +1,30 @@
+Single ROM|||ROM singola
+Patch|||Patch
+Compare|||Confronta
+Batch|||Batch
+64DD Disk|||Disco 64DD
+Log|||Registro
+Settings|||Impostazioni
+About|||Informazioni
+Appearance|||Aspetto
+Theme|||Tema
+System|||Sistema
+Light|||Chiaro
+Dark|||Scuro
+Color scheme|||Schema di colori
+Custom accent color|||Colore d'accento personalizzato
+Language|||Lingua
+Automatic (system)|||Automatica (sistema)
+Check GitHub for new releases on startup|||Controlla nuove versioni su GitHub all'avvio
+Check now|||Controlla ora
+Filter by title, DAT name or path…|||Filtra per titolo, nome DAT o percorso…
+Show only flagged files|||Mostra solo i file segnalati
+Scan summary|||Riepilogo della scansione
+Export combined file…|||Esporta file combinato…
+Export one file per ROM…|||Esporta un file per ROM…
+Refresh|||Aggiorna
+Copy|||Copia
+Clear|||Cancella
+Errors only|||Solo errori
+Custom|||Personalizzato
+Settings are saved automatically.|||Le impostazioni vengono salvate automaticamente.

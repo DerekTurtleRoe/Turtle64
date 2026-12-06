@@ -1,0 +1,30 @@
+Single ROM|||ROM đơn
+Patch|||Bản vá
+Compare|||So sánh
+Batch|||Hàng loạt
+64DD Disk|||Đĩa 64DD
+Log|||Nhật ký
+Settings|||Cài đặt
+About|||Giới thiệu
+Appearance|||Giao diện
+Theme|||Chủ đề
+System|||Hệ thống
+Light|||Sáng
+Dark|||Tối
+Color scheme|||Bảng màu
+Custom accent color|||Màu nhấn tùy chỉnh
+Language|||Ngôn ngữ
+Automatic (system)|||Tự động (hệ thống)
+Check GitHub for new releases on startup|||Kiểm tra bản phát hành mới trên GitHub khi khởi động
+Check now|||Kiểm tra ngay
+Filter by title, DAT name or path…|||Lọc theo tiêu đề, tên DAT hoặc đường dẫn…
+Show only flagged files|||Chỉ hiện tệp bị gắn cờ
+Scan summary|||Tóm tắt quét
+Export combined file…|||Xuất tệp gộp…
+Export one file per ROM…|||Xuất mỗi ROM một tệp…
+Refresh|||Làm mới
+Copy|||Sao chép
+Clear|||Xóa
+Errors only|||Chỉ lỗi
+Custom|||Tùy chỉnh
+Settings are saved automatically.|||Cài đặt được lưu tự động.

@@ -64,6 +64,10 @@ pub struct SysData {
 }
 
 impl SysData {
+    /// Parses system data from a validated buffer.
+    ///
+    /// # Panics
+    /// Panics if `b` is shorter than 0xE6 bytes.
     pub fn parse(b: &[u8]) -> SysData {
         let region = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
         SysData {
@@ -99,6 +103,10 @@ pub struct DiskId {
 }
 
 impl DiskId {
+    /// Parses disk identification fields from a validated buffer.
+    ///
+    /// # Panics
+    /// Panics if `b` is shorter than 0x1A bytes.
     pub fn parse(b: &[u8]) -> DiskId {
         let game_code = String::from_utf8_lossy(&b[0..4]).trim_matches('\0').to_string();
         let year = u16::from_be_bytes([b[0x11], b[0x12]]);
@@ -135,8 +143,8 @@ fn expected_d64_size(sys: &SysData) -> usize {
     0x200 + geo::rom_area_size(sys.disk_type, sys.rom_end_lba) + geo::ram_area_size(sys.disk_type, sys.ram_start_lba, sys.ram_end_lba)
 }
 
-/// Detects the disk image format purely from its contents (size + System
-/// Data sanity), never from the file extension.
+/// Detects format from bytes, never the extension. NDD and MAME use fixed
+/// sizes; D64 also requires plausible System Data and a matching derived size.
 pub fn detect_format(data: &[u8]) -> Result<DiskFormat> {
     if data.len() < 232 {
         bail!("File is too small to be a 64DD disk image");
@@ -241,6 +249,8 @@ impl DdDiskInfo {
         }
     }
 
+    /// Converts and writes to `out`, overwriting an existing file.
+    /// D64 conversion is lossy; see [`Self::convert_to`].
     pub fn convert_to_file(&self, target: DiskFormat, out: &Path) -> Result<()> {
         let bytes = self.convert_to(target);
         std::fs::write(out, bytes)?;
@@ -265,7 +275,7 @@ impl DdDiskInfo {
         let _ = writeln!(out, "Detected format: {}", self.format.label());
         let _ = writeln!(out, "Region: {}", self.sys.region_name());
         let _ = writeln!(out, "Disk type: {} ({})", self.sys.disk_type, if self.sys.retail { "retail" } else { "development" });
-        let _ = writeln!(out, "64DD IPL CIC: {}", self.cic.label());
+        let _ = writeln!(out, "64DD IPL CIC (inferred from disk metadata): {}", self.cic.label());
         if self.has_defect_tracks {
             let _ = writeln!(
                 out,

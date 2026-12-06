@@ -1,0 +1,59 @@
+[package]
+name = "turtle64-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+
+[dependencies.turtle64]
+path = ".."
+
+# Standalone: keeps the fuzz crate out of the main build, CI and lockfile.
+[workspace]
+
+[[bin]]
+name = "dat_xml"
+path = "fuzz_targets/dat_xml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rom_header"
+path = "fuzz_targets/rom_header.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "metadata_zip"
+path = "fuzz_targets/metadata_zip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cmd_file"
+path = "fuzz_targets/cmd_file.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ique_crypto"
+path = "fuzz_targets/ique_crypto.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "dd_mfs"
+path = "fuzz_targets/dd_mfs.rs"
+test = false
+doc = false
+bench = false

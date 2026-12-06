@@ -1,0 +1,30 @@
+Single ROM|||Ένα ROM
+Patch|||Patch
+Compare|||Σύγκριση
+Batch|||Παρτίδα
+64DD Disk|||Δίσκος 64DD
+Log|||Αρχείο καταγραφής
+Settings|||Ρυθμίσεις
+About|||Σχετικά
+Appearance|||Εμφάνιση
+Theme|||Θέμα
+System|||Σύστημα
+Light|||Φωτεινό
+Dark|||Σκούρο
+Color scheme|||Χρωματικό σχήμα
+Custom accent color|||Προσαρμοσμένο χρώμα έμφασης
+Language|||Γλώσσα
+Automatic (system)|||Αυτόματα (σύστημα)
+Check GitHub for new releases on startup|||Έλεγχος για νέες εκδόσεις στο GitHub κατά την εκκίνηση
+Check now|||Έλεγχος τώρα
+Filter by title, DAT name or path…|||Φίλτρο κατά τίτλο, όνομα DAT ή διαδρομή…
+Show only flagged files|||Εμφάνιση μόνο των επισημασμένων αρχείων
+Scan summary|||Σύνοψη σάρωσης
+Export combined file…|||Εξαγωγή συνδυασμένου αρχείου…
+Export one file per ROM…|||Εξαγωγή ενός αρχείου ανά ROM…
+Refresh|||Ανανέωση
+Copy|||Αντιγραφή
+Clear|||Εκκαθάριση
+Errors only|||Μόνο σφάλματα
+Custom|||Προσαρμοσμένο
+Settings are saved automatically.|||Οι ρυθμίσεις αποθηκεύονται αυτόματα.

@@ -1,7 +1,6 @@
 //! Modern file hashing: CRC32, MD5, SHA-1, plus the non-cryptographic FNV-1a (64-bit)
-//! and xxHash (XXH64) checksums. Computed against the big-endian
-//! normalized representation of the ROM, matching the convention used by
-//! No-Intro / Redump style DAT databases for N64.
+//! and xxHash (XXH64) checksums. The caller chooses the byte representation:
+//! normalized ROM payload, byte-swapped payload, or exact whole file.
 
 use md5::{Digest, Md5};
 use sha1::Sha1;
@@ -19,6 +18,7 @@ pub struct RomHashes {
     pub size: u64,
 }
 
+/// Hashes exactly the supplied bytes; this function does not normalize them.
 pub fn compute_hashes(be_data: &[u8]) -> RomHashes {
     let mut crc_hasher = crc32fast::Hasher::new();
     crc_hasher.update(be_data);

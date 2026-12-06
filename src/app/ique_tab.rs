@@ -1,7 +1,7 @@
 //! "iQue" tab: iQue Player specific information. Shows iQue details of the
 //! ROM loaded in the Single ROM tab and any `.cmd` (content metadata) file
-//! found alongside it or opened manually. Support for other iQue-related
-//! files is planned.
+//! found alongside it or opened manually. Encrypted single-file ZIP
+//! containers from the iQue CDN can be read without extracting them.
 //!
 //! CMD title text is decoded with GBK preferred; font coverage varies.
 //! `.cmd` layout: iQueBrew wiki "CMD" page and jbop1626/iquecrypt.
@@ -42,10 +42,17 @@ pub(super) struct IqueDecryptState {
     status: Option<(bool, String)>,
 }
 
+#[derive(Default)]
+pub(super) struct IqueNandState {
+    path: Option<PathBuf>,
+    info: Option<crate::ique_nand::NandFsInfo>,
+    error: Option<String>,
+}
+
 fn verdict(ui: &mut egui::Ui, m: &CmdMatch, ok: &str, bad: &str) {
     match m {
-        CmdMatch::Match => ui.colored_label(egui::Color32::LIGHT_GREEN, ok),
-        CmdMatch::Mismatch => ui.colored_label(egui::Color32::YELLOW, bad),
+        CmdMatch::Match => ui.colored_label(crate::theme::good(), ok),
+        CmdMatch::Mismatch => ui.colored_label(crate::theme::warn(), bad),
     };
 }
 
@@ -77,7 +84,7 @@ fn key_row(ui: &mut egui::Ui, label: &str, text: &mut String) {
 /// Decrypts SA1/SA2 (and the SK if a key and IV are given) from an SKSA image
 /// into a folder chosen by the user.
 fn run_sksa(st: &IqueDecryptState, input: &std::path::Path) -> anyhow::Result<String> {
-    let data = std::fs::read(input)?;
+    let data = qc::read_content_file(input)?;
     let common = qc::parse_hex16(&st.common_key).map_err(|e| anyhow::anyhow!("common key: {e}"))?;
     let apps = [qc::sksa_decrypt_sa(&data, 1, &common)?, qc::sksa_decrypt_sa(&data, 2, &common)?];
     let expanded_sa2 = if st.decompress_sa2 {
@@ -123,6 +130,77 @@ fn run_sksa(st: &IqueDecryptState, input: &std::path::Path) -> anyhow::Result<St
 }
 
 impl Turtle64App {
+    fn inspect_ique_nand(&mut self) {
+        let Some(path) = self.ique_nand.path.clone() else {
+            self.ique_nand.error = Some("choose a 64 MiB NAND data image".into());
+            return;
+        };
+        let result = std::fs::read(&path).map_err(anyhow::Error::from).and_then(|data| crate::ique_nand::inspect_nand(&data));
+        match result {
+            Ok(info) => {
+                self.ique_nand.info = Some(info);
+                self.ique_nand.error = None;
+            }
+            Err(error) => {
+                self.ique_nand.info = None;
+                self.ique_nand.error = Some(format!("Could not inspect {}: {error}", path.display()));
+            }
+        }
+    }
+
+    fn ui_ique_nand(&mut self, ui: &mut egui::Ui) {
+        egui::CollapsingHeader::new("Read-only NAND filesystem inspection").show(ui, |ui| {
+            ui.weak("Offline only: select a 64 MiB NAND data image. No device communication, repair, or writes.");
+            pick_row(ui, "📂 NAND data image…", &mut self.ique_nand.path);
+            if ui.button("Inspect NAND filesystem").clicked() {
+                self.inspect_ique_nand();
+            }
+            if let Some(error) = &self.ique_nand.error {
+                ui.colored_label(crate::theme::bad(), error);
+            }
+            if let Some(info) = &self.ique_nand.info {
+                ui.label(format!(
+                    "Selected BBFS copy: block 0x{:03X}, sequence {}. {} filesystem copies found; {} files listed.",
+                    info.selected_block,
+                    info.sequence,
+                    info.copies.len(),
+                    info.files.len()
+                ));
+                for copy in &info.copies {
+                    if !copy.supported || !copy.checksum_valid {
+                        let description = if copy.supported { "checksum invalid" } else { "BBFL linked filesystem unsupported" };
+                        ui.colored_label(
+                            crate::theme::warn(),
+                            format!("Copy at block 0x{:03X}, sequence {}: {description}", copy.block, copy.sequence),
+                        );
+                    }
+                }
+                egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
+                    egui::Grid::new("ique_nand_files").striped(true).show(ui, |ui| {
+                        ui.strong("NAND file");
+                        ui.strong("Size");
+                        ui.strong("FAT chain");
+                        ui.end_row();
+                        for file in &info.files {
+                            ui.label(&file.name);
+                            ui.label(format!("{} bytes", file.size));
+                            let color = if file.chain_status == crate::ique_nand::ChainStatus::Valid
+                                || file.chain_status == crate::ique_nand::ChainStatus::Empty
+                            {
+                                crate::theme::good()
+                            } else {
+                                crate::theme::warn()
+                            };
+                            ui.colored_label(color, file.chain_status.label());
+                            ui.end_row();
+                        }
+                    });
+                });
+                ui.weak("Filesystem checksums and FAT chains indicate structural consistency only, not authenticity. NAND ECC repair is not performed.");
+            }
+        });
+    }
+
     fn run_ique_decrypt(&mut self) -> anyhow::Result<String> {
         let st = &self.ique_dec;
         let input = st.input.clone().ok_or_else(|| anyhow::anyhow!("choose the encrypted input file"))?;
@@ -190,7 +268,7 @@ impl Turtle64App {
     }
 
     fn finish_ique_decrypt(&self, input: &std::path::Path, source: &KeySource, cmd_override: Option<&CmdFile>) -> anyhow::Result<String> {
-        let data = std::fs::read(input)?;
+        let data = qc::read_content_file(input)?;
         let mut plain = qc::decrypt(&data, source)?;
         let note: String;
         match cmd_override.or(self.ique_cmd.as_ref()) {
@@ -206,7 +284,8 @@ impl Turtle64App {
             None => note = "⚠ Output does not look like an N64 ROM and there is no .cmd to verify it".into(),
         }
         let name = input.file_stem().map_or("decrypted".into(), |s| s.to_string_lossy().into_owned());
-        let Some(out) = rfd::FileDialog::new().set_file_name(format!("{name}.z64")).save_file() else {
+        let extension = qc::decrypted_extension(&plain);
+        let Some(out) = rfd::FileDialog::new().set_file_name(format!("{name}.{extension}")).save_file() else {
             anyhow::bail!("save cancelled");
         };
         std::fs::write(&out, &plain)?;
@@ -214,9 +293,9 @@ impl Turtle64App {
     }
 
     fn ui_ique_decrypt(&mut self, ui: &mut egui::Ui) {
-        egui::CollapsingHeader::new("🔓 Decrypt iQue content (.app / .rec)").show(ui, |ui| {
+        egui::CollapsingHeader::new("🔓 Decrypt iQue content (.app / .rec / ZIP)").show(ui, |ui| {
             ui.colored_label(
-                egui::Color32::YELLOW,
+                crate::theme::warn(),
                 "You must supply every key and file yourself, from your own console or files you may legally use. \
                  Turtle64 includes no keys, and nothing you enter is saved or sent anywhere.",
             );
@@ -229,7 +308,11 @@ impl Turtle64App {
                 ui.selectable_value(&mut st.mode, DecMode::Sksa, "SKSA");
                 ui.selectable_value(&mut st.mode, DecMode::Direct, "Direct key");
             });
-            pick_row(ui, if st.mode == DecMode::Sksa { "📂 SKSA image…" } else { "📂 Encrypted file…" }, &mut st.input);
+            pick_row(
+                ui,
+                if st.mode == DecMode::Sksa { "📂 SKSA image or single-file ZIP…" } else { "📂 Encrypted file or single-file ZIP…" },
+                &mut st.input,
+            );
             match st.mode {
                 DecMode::Ticket => {
                     pick_row(ui, "📂 Ticket or ticket.sys…", &mut st.ticket);
@@ -287,7 +370,7 @@ impl Turtle64App {
                 });
             }
             if let Some((ok, m)) = &self.ique_dec.status {
-                ui.colored_label(if *ok { egui::Color32::LIGHT_GREEN } else { egui::Color32::LIGHT_RED }, m);
+                ui.colored_label(if *ok { crate::theme::good() } else { crate::theme::bad() }, m);
             }
         });
     }
@@ -295,10 +378,10 @@ impl Turtle64App {
 
 impl Turtle64App {
     pub(super) fn ui_ique(&mut self, ui: &mut egui::Ui) {
-        ui.heading("🐲 iQue Player");
+        ui.heading("🐲 iQue Player — Experimental");
         ui.weak("iQue-specific tools: container header, content metadata (.cmd) and decryption of encrypted content.");
         ui.colored_label(
-            egui::Color32::YELLOW,
+            crate::theme::warn(),
             "Note: the 'C' (China) region code in the ROM header has never been used by any official N64 game, and never by iQue Player ROMs. \
              It cannot be used to tell whether a ROM is an iQue ROM, and neither can a .cmd file sitting next to it — nothing is assumed.",
         );
@@ -318,10 +401,12 @@ impl Turtle64App {
             }
         }
         if let Some(e) = &self.ique_cmd_error {
-            ui.colored_label(egui::Color32::LIGHT_RED, e);
+            ui.colored_label(crate::theme::bad(), e);
         }
         ui.separator();
         self.ui_ique_decrypt(ui);
+        ui.separator();
+        self.ui_ique_nand(ui);
         ui.separator();
 
         egui::ScrollArea::vertical().show(ui, |ui| {
@@ -333,15 +418,15 @@ impl Turtle64App {
 
                     ui.strong("iQue container header");
                     if rom.has_ique_header {
-                        ui.colored_label(egui::Color32::LIGHT_GREEN, "Present (32-byte header detected and parsed)");
+                        ui.colored_label(crate::theme::good(), "Present (32-byte header detected and parsed)");
                     } else {
                         ui.label("Not present");
                     }
                     ui.end_row();
 
-                    ui.strong("CIC boot chip");
+                    ui.strong("CIC / IPL3 compatibility");
                     if rom.cic == Cic::CicIque {
-                        ui.colored_label(egui::Color32::LIGHT_GREEN, rom.cic.label());
+                        ui.colored_label(crate::theme::good(), rom.cic.label());
                     } else {
                         ui.label(rom.cic.label());
                     }
@@ -376,7 +461,7 @@ impl Turtle64App {
                 if cmd.desc.is_some() { "with contentDesc" } else { "head only (no contentDesc)" }
             ));
 
-            if let Some(rom) = &self.single_rom {
+            if let Some(rom) = self.single_rom.as_ref().filter(|rom| !rom.unclassified) {
                 let cmp = cmd.compare_to_rom(rom.file_size, &rom.hashes.sha1);
                 egui::Grid::new("cmd_cmp").num_columns(2).show(ui, |ui| {
                     ui.strong("Size vs. ROM");
@@ -398,6 +483,9 @@ impl Turtle64App {
                         ui.end_row();
                     };
                     row("Content ID", format!("{:08X}", h.content_id));
+                    if let Some(content_id) = crate::ique_content_id::parse_content_id(h.content_id) {
+                        row("Content ID format", content_id.summary());
+                    }
                     row("App size", format!("{} bytes (0x{:X})", h.size, h.size));
                     row("App SHA-1 (plaintext)", hex(&h.hash));
                     row("Issuer", h.issuer.clone());

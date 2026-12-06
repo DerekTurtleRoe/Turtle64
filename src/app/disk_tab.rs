@@ -22,7 +22,7 @@ impl Turtle64App {
         });
 
         if let Some(err) = &self.disk_error {
-            ui.colored_label(egui::Color32::LIGHT_RED, err);
+            ui.colored_label(crate::theme::bad(), err);
         }
 
         let Some(disk) = &self.disk_info else {
@@ -56,14 +56,14 @@ impl Turtle64App {
                 ui.label(format!("{} ({})", disk.sys.disk_type, if disk.sys.retail { "retail" } else { "development" }));
                 ui.end_row();
 
-                ui.strong("64DD IPL CIC");
+                ui.strong("64DD IPL CIC (inferred)");
                 ui.label(disk.cic.label());
                 ui.end_row();
 
                 if disk.has_defect_tracks {
                     ui.strong("⚠ Defect tracks");
                     ui.colored_label(
-                        egui::Color32::YELLOW,
+                        crate::theme::warn(),
                         "This disk reports bad/defect tracks. MAME-format conversion does not model these and may not be bit-exact.",
                     );
                     ui.end_row();
@@ -167,7 +167,7 @@ impl Turtle64App {
                     });
                 });
             } else if disk.disk_id.ram_use {
-                ui.colored_label(egui::Color32::YELLOW, "Disk ID indicates MFS should be present, but it could not be parsed.");
+                ui.colored_label(crate::theme::warn(), "Disk ID indicates MFS should be present, but it could not be parsed.");
             } else {
                 ui.weak("No MFS filesystem on this disk (RAM Area unused).");
             }
@@ -189,7 +189,7 @@ impl Turtle64App {
                 ui.checkbox(&mut self.disk_export_info_after_convert, "Also export info .txt immediately after conversion");
                 if self.disk_target_format.is_lossy() {
                     ui.colored_label(
-                        egui::Color32::YELLOW,
+                        crate::theme::warn(),
                         "⚠ D64 is a lossy, trimmed format: it keeps only the System Data, Disk ID, and used ROM/RAM Area, \
                          discarding the defect-track table, exact physical LBA sizing, and all disk padding. The output \
                          will be much smaller than the original, and converting a D64 back to NDD/MAME cannot restore \
@@ -199,14 +199,14 @@ impl Turtle64App {
                 }
                 if disk.format.is_lossy() {
                     ui.colored_label(
-                        egui::Color32::YELLOW,
+                        crate::theme::warn(),
                         "⚠ This disk was itself loaded from a D64 file, which already discarded formatting data on \
                          creation — info shown here (and any re-conversion) reflects that trimmed, idealized disk, \
                          not the original physical dump.",
                     );
                 }
                 if let Some(status) = &self.disk_status {
-                    ui.colored_label(egui::Color32::LIGHT_GREEN, status);
+                    ui.colored_label(crate::theme::good(), status);
                 }
             });
         });

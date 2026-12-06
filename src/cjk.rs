@@ -1,21 +1,15 @@
 //! Shared Japanese/Chinese text decoding helpers.
 //!
-//! N64 cartridge header titles are documented (N64brew wiki) as "usually
-//! either ASCII or JIS X 0201 (a subset of Shift-JIS)"; 64DD MFS file names
-//! follow the same real-world convention. iQue (China region) titles are
-//! conventionally GBK-encoded instead. Rather than special-case the narrow
-//! single-byte JIS X 0201 kana range, this decodes the whole field with
-//! `encoding_rs`'s full Shift-JIS/GBK decoders, which are supersets of
-//! JIS X 0201 / GB2312 respectively and also handle any multi-byte
-//! kanji/hanzi a title happens to contain.
+//! iQue CMD title text is decoded with GBK preferred and Shift-JIS as a
+//! fallback. ROM headers and MFS names instead use the strict single-byte
+//! decoder in [`crate::jisx0201`].
 
 use encoding_rs::{GBK, SHIFT_JIS};
 
-/// Decodes a fixed-size, NUL/space-padded text field (ROM header game
-/// title, MFS file/volume name, etc).
+/// Decodes a fixed-size, NUL/space-padded text field using the selected
+/// encoding preference and falls back to lossy UTF-8 if neither decodes cleanly.
 ///
-/// `prefer_gbk` should be `true` for China/iQue region data, where Chinese
-/// text is conventionally GBK-encoded rather than Shift-JIS; otherwise
+/// `prefer_gbk` should be `true` for iQue CMD title text; otherwise
 /// Shift-JIS (which covers plain ASCII and Japanese half/full-width kana
 /// and kanji) is tried first.
 pub fn decode_cjk_field(bytes: &[u8], prefer_gbk: bool) -> String {

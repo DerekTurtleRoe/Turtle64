@@ -1,0 +1,30 @@
+Single ROM|||Enkele ROM
+Patch|||Patch
+Compare|||Vergelijken
+Batch|||Batch
+64DD Disk|||64DD-schijf
+Log|||Logboek
+Settings|||Instellingen
+About|||Over
+Appearance|||Uiterlijk
+Theme|||Thema
+System|||Systeem
+Light|||Licht
+Dark|||Donker
+Color scheme|||Kleurenschema
+Custom accent color|||Aangepaste accentkleur
+Language|||Taal
+Automatic (system)|||Automatisch (systeem)
+Check GitHub for new releases on startup|||Bij het opstarten op GitHub naar nieuwe versies zoeken
+Check now|||Nu controleren
+Filter by title, DAT name or path…|||Filteren op titel, DAT-naam of pad…
+Show only flagged files|||Alleen gemarkeerde bestanden tonen
+Scan summary|||Scanoverzicht
+Export combined file…|||Gecombineerd bestand exporteren…
+Export one file per ROM…|||Eén bestand per ROM exporteren…
+Refresh|||Vernieuwen
+Copy|||Kopiëren
+Clear|||Wissen
+Errors only|||Alleen fouten
+Custom|||Aangepast
+Settings are saved automatically.|||Instellingen worden automatisch opgeslagen.

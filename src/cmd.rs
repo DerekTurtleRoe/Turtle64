@@ -1,7 +1,7 @@
 //! iQue Player content metadata (`.cmd`) parsing.
 //!
-//! Layout per the iQueBrew wiki "CMD" page (https://www.iquebrew.org/index.php?title=CMD)
-//! and jbop1626/iquecrypt (https://github.com/jbop1626/iquecrypt), which was
+//! Layout per the iQueBrew wiki "CMD" page (<https://www.iquebrew.org/index.php?title=CMD>)
+//! and jbop1626/iquecrypt (<https://github.com/jbop1626/iquecrypt>), which was
 //! used as a behavioural reference for what a `.cmd` file contains. This is a
 //! read-only, independently written parser: no keys are derived and nothing
 //! is decrypted.
@@ -19,6 +19,7 @@ const FULL_LEN: usize = DESC_LEN + HEAD_LEN;
 const MAX_THUMB_LEN: usize = 0x4000;
 const MAX_TITLE_IMG_LEN: usize = 0x10000;
 
+/// Optional content description, including hardware settings and decoded text.
 #[derive(Debug, Clone)]
 pub struct ContentDesc {
     pub eeprom_addr: u32,
@@ -40,6 +41,7 @@ pub struct ContentDesc {
     pub title_text: Vec<String>,
 }
 
+/// Content metadata head; a present signature has not been authenticated.
 #[derive(Debug, Clone)]
 pub struct CmdHead {
     pub ca_crl_version: u32,
@@ -64,6 +66,7 @@ pub struct CmdHead {
     pub signature_present: bool,
 }
 
+/// A parsed head-only or full CMD and its original path and size.
 #[derive(Debug, Clone)]
 pub struct CmdFile {
     pub path: PathBuf,
@@ -152,6 +155,8 @@ fn parse_head(h: &[u8]) -> CmdHead {
 }
 
 impl CmdFile {
+    /// Parses a head-only CMD or the leading fields of a full CMD.
+    /// Full CMDs may have trailing bytes; other lengths are rejected.
     pub fn parse(path: &Path, data: &[u8]) -> anyhow::Result<Self> {
         let (desc, head) = if data.len() >= FULL_LEN {
             (Some(parse_desc(&data[..DESC_LEN])), parse_head(&data[DESC_LEN..FULL_LEN]))

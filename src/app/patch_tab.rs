@@ -124,7 +124,7 @@ impl Turtle64App {
 
             ui.add_space(8.0);
             ui.separator();
-            ui.heading("🧾 Header");
+            ui.heading("📋 Header");
             match rom.header.as_ref() {
                 None => {
                     ui.colored_label(crate::theme::bad(), "This ROM has no parseable header.");

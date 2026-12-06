@@ -20,6 +20,37 @@ fn sev_color(s: Severity) -> egui::Color32 {
     }
 }
 
+/// A value label that copies its text to the clipboard when clicked.
+fn copy_label(ui: &mut egui::Ui, text: impl Into<String>) {
+    let text = text.into();
+    let response = ui
+        .add(egui::Label::new(&text).sense(egui::Sense::click()))
+        .on_hover_text("Click to copy")
+        .on_hover_cursor(egui::CursorIcon::Copy);
+    if response.clicked() {
+        ui.ctx().copy_text(text);
+    }
+}
+
+/// The five whole-data hash rows shared by every hash grid; each value is click-to-copy.
+fn hash_rows(ui: &mut egui::Ui, h: &crate::hashes::RomHashes) {
+    ui.strong("CRC32");
+    copy_label(ui, format!("{:08X}", h.crc32));
+    ui.end_row();
+    ui.strong("MD5");
+    copy_label(ui, &h.md5);
+    ui.end_row();
+    ui.strong("SHA-1");
+    copy_label(ui, &h.sha1);
+    ui.end_row();
+    ui.strong("FNV-1a (64)");
+    copy_label(ui, format!("{:016X}", h.fnv1a64));
+    ui.end_row();
+    ui.strong("XXH64");
+    copy_label(ui, format!("{:016X}", h.xxh64));
+    ui.end_row();
+}
+
 impl Turtle64App {
     /// N64brew ROM Metadata section (external `.meta` or embedded ZIP).
     fn ui_metadata(&mut self, ui: &mut egui::Ui, rom: &crate::rom::RomInfo) {
@@ -135,6 +166,19 @@ impl Turtle64App {
             if ui.button("📂 Open ROM…").clicked() {
                 self.open_rom_dialog();
             }
+            if !self.settings.recent_roms.is_empty() {
+                ui.add_enabled_ui(self.patched_rom.is_none(), |ui| {
+                    ui.menu_button("🕘 Recent ROMs", |ui| {
+                        for p in self.settings.recent_roms.clone() {
+                            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string());
+                            if ui.button(name).on_hover_text(p.display().to_string()).clicked() {
+                                self.load_single_rom(p);
+                                ui.close();
+                            }
+                        }
+                    });
+                });
+            }
             if let Some(rom) = &self.single_rom {
                 ui.label(format!("{}", rom.path.display()));
                 if ui.button("📝 Export Info to Text…").clicked() {
@@ -197,21 +241,7 @@ impl Turtle64App {
                 ui.separator();
                 ui.heading("Exact whole-file hashes (no normalization)");
                 egui::Grid::new("raw_image_hashes").num_columns(2).striped(true).show(ui, |ui| {
-                    ui.strong("CRC32");
-                    ui.label(format!("{:08X}", rom.raw_file_hashes.crc32));
-                    ui.end_row();
-                    ui.strong("MD5");
-                    ui.label(&rom.raw_file_hashes.md5);
-                    ui.end_row();
-                    ui.strong("SHA-1");
-                    ui.label(&rom.raw_file_hashes.sha1);
-                    ui.end_row();
-                    ui.strong("FNV-1a (64)");
-                    ui.label(format!("{:016X}", rom.raw_file_hashes.fnv1a64));
-                    ui.end_row();
-                    ui.strong("XXH64");
-                    ui.label(format!("{:016X}", rom.raw_file_hashes.xxh64));
-                    ui.end_row();
+                    hash_rows(ui, &rom.raw_file_hashes);
                 });
                 ui.weak("To convert or patch, explicitly select a ROM byte order above. Doing so does not prove that the file is a ROM.");
             });
@@ -305,12 +335,12 @@ impl Turtle64App {
                         );
                         ui.end_row();
 
-                        ui.strong("Header check code");
-                        ui.label(format!("0x{:016X}", header.check_code));
+                        ui.strong("Header check code (64-bit)").on_hover_text(CHECK_CODE_NOTE);
+                        copy_label(ui, format!("0x{:016X}", header.check_code));
                         ui.end_row();
 
-                        ui.strong("Header check code").on_hover_text(CHECK_CODE_NOTE);
-                        ui.label(format!("0x{:08X} / 0x{:08X}", header.crc1, header.crc2));
+                        ui.strong("Header check code (CRC1 / CRC2)").on_hover_text(CHECK_CODE_NOTE);
+                        copy_label(ui, format!("0x{:08X} / 0x{:08X}", header.crc1, header.crc2));
                         ui.end_row();
                     });
                 });
@@ -381,23 +411,7 @@ impl Turtle64App {
                     }
                     ui.end_row();
 
-                    ui.strong("CRC32");
-                    ui.label(format!("{:08X}", rom.hashes.crc32));
-                    ui.end_row();
-
-                    ui.strong("MD5");
-                    ui.label(&rom.hashes.md5);
-                    ui.end_row();
-
-                    ui.strong("SHA-1");
-                    ui.label(&rom.hashes.sha1);
-                    ui.end_row();
-                    ui.strong("FNV-1a (64)");
-                    ui.label(format!("{:016X}", rom.hashes.fnv1a64));
-                    ui.end_row();
-                    ui.strong("XXH64");
-                    ui.label(format!("{:016X}", rom.hashes.xxh64));
-                    ui.end_row();
+                    hash_rows(ui, &rom.hashes);
                 });
             });
 
@@ -405,11 +419,7 @@ impl Turtle64App {
                 egui::CollapsingHeader::new("Exact whole-file hashes (no normalization)").default_open(true).show(ui, |ui| {
                     egui::Grid::new("raw_rom_hash_grid").num_columns(2).striped(true).show(ui, |ui| {
                         let raw = &rom.raw_file_hashes;
-                        ui.strong("CRC32"); ui.label(format!("{:08X}", raw.crc32)); ui.end_row();
-                        ui.strong("MD5"); ui.label(&raw.md5); ui.end_row();
-                        ui.strong("SHA-1"); ui.label(&raw.sha1); ui.end_row();
-                        ui.strong("FNV-1a (64)"); ui.label(format!("{:016X}", raw.fnv1a64)); ui.end_row();
-                        ui.strong("XXH64"); ui.label(format!("{:016X}", raw.xxh64)); ui.end_row();
+                        hash_rows(ui, raw);
                     });
                 });
             }
@@ -424,21 +434,7 @@ impl Turtle64App {
                     ui,
                     |ui| {
                         egui::Grid::new("native_hash_grid").num_columns(2).striped(true).show(ui, |ui| {
-                            ui.strong("CRC32");
-                            ui.label(format!("{:08X}", native.crc32));
-                            ui.end_row();
-                            ui.strong("MD5");
-                            ui.label(&native.md5);
-                            ui.end_row();
-                            ui.strong("SHA-1");
-                            ui.label(&native.sha1);
-                            ui.end_row();
-                            ui.strong("FNV-1a (64)");
-                            ui.label(format!("{:016X}", native.fnv1a64));
-                            ui.end_row();
-                            ui.strong("XXH64");
-                            ui.label(format!("{:016X}", native.xxh64));
-                            ui.end_row();
+                            hash_rows(ui, native);
                         });
                         ui.weak("Reference only — No-Intro/Redump verification above always uses the normalized hashes.");
                     },
@@ -530,7 +526,7 @@ impl Turtle64App {
 
             ui.add_space(12.0);
             ui.separator();
-            ui.weak("Looking to patch the IPL3 boot code or edit the header (region, PI timings, version)? Use the 🩹 Patch tab.");
+            ui.weak("Looking to patch the IPL3 boot code or edit the header (region, PI timings, version)? Use the 🔧 Patch tab.");
         });
     }
 }

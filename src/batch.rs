@@ -9,7 +9,7 @@ use crate::rom_format::RomFormat;
 use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -40,13 +40,27 @@ pub enum BatchEvent {
 }
 
 /// Progress and event stream for background workers; dropping it does not cancel them.
+/// Call [`BatchJob::cancel`] to stop workers from starting further files.
 pub struct BatchJob {
+    cancel: Arc<AtomicBool>,
     pub receiver: Receiver<BatchEvent>,
     pub total: usize,
     pub completed: Arc<AtomicUsize>,
     pub started_at: Instant,
     #[allow(dead_code)]
     pub results: Vec<(PathBuf, Result<PathBuf, String>)>,
+}
+
+impl BatchJob {
+    /// Asks the workers to stop after the files they are currently processing.
+    /// Files already in progress still finish and report normally.
+    pub fn cancel(&self) {
+        self.cancel.store(true, Ordering::SeqCst);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancel.load(Ordering::SeqCst)
+    }
 }
 
 /// Recursively collects candidate ROM files from a mix of file and folder
@@ -103,6 +117,7 @@ pub fn spawn_batch_with_inspection(
     let (tx, rx): (Sender<BatchEvent>, Receiver<BatchEvent>) = std::sync::mpsc::channel();
     let total = files.len();
     let completed = Arc::new(AtomicUsize::new(0));
+    let cancel = Arc::new(AtomicBool::new(false));
 
     let _ = tx.send(BatchEvent::Started { total });
 
@@ -114,10 +129,14 @@ pub fn spawn_batch_with_inspection(
         let queue = Arc::clone(&queue);
         let tx = tx.clone();
         let completed = Arc::clone(&completed);
+        let cancel = Arc::clone(&cancel);
         let output_dir = output_dir.clone();
         let dat = dat.clone();
 
         std::thread::spawn(move || loop {
+            if cancel.load(Ordering::SeqCst) {
+                break;
+            }
             let item = {
                 let mut q = queue.lock().unwrap();
                 q.pop()
@@ -133,7 +152,7 @@ pub fn spawn_batch_with_inspection(
     // The channel closes once every worker drops its sender.
     drop(tx);
 
-    BatchJob { receiver: rx, total, completed, started_at: Instant::now(), results: Vec::new() }
+    BatchJob { cancel, receiver: rx, total, completed, started_at: Instant::now(), results: Vec::new() }
 }
 
 fn process_one(

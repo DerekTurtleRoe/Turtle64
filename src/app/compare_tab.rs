@@ -22,7 +22,7 @@ impl Turtle64App {
             if ui.button("📂 Open ROM B…").clicked() {
                 self.pick_compare_rom(false);
             }
-            if ui.button("⇄ Swap").clicked() {
+            if ui.button("🔀 Swap").clicked() {
                 std::mem::swap(&mut self.compare_a, &mut self.compare_b);
             }
             if ui.button("✖ Clear").clicked() {

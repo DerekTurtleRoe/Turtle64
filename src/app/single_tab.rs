@@ -526,7 +526,7 @@ impl Turtle64App {
 
             ui.add_space(12.0);
             ui.separator();
-            ui.weak("Looking to patch the IPL3 boot code or edit the header (region, PI timings, version)? Use the 🩹 Patch tab.");
+            ui.weak("Looking to patch the IPL3 boot code or edit the header (region, PI timings, version)? Use the 🔧 Patch tab.");
         });
     }
 }

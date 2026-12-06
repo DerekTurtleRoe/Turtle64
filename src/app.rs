@@ -890,7 +890,7 @@ impl eframe::App for Turtle64App {
             ui.separator();
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.tab, Tab::Single, format!("🔍 {}", tr("Single ROM")));
-                ui.selectable_value(&mut self.tab, Tab::Patch, format!("🩹 {}", tr("Patch")));
+                ui.selectable_value(&mut self.tab, Tab::Patch, format!("🔧 {}", tr("Patch")));
                 ui.selectable_value(&mut self.tab, Tab::Compare, format!("⚖ {}", tr("Compare")));
                 ui.selectable_value(&mut self.tab, Tab::Batch, format!("📦 {}", tr("Batch")));
                 ui.selectable_value(&mut self.tab, Tab::Disk, format!("💽 {}", tr("64DD Disk")));

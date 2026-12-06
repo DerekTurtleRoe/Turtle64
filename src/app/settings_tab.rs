@@ -5,6 +5,35 @@ use crate::i18n::{tr, LANGUAGES};
 use crate::theme::{Scheme, ThemeMode};
 use eframe::egui;
 
+/// Selectable button with a painted colour dot. The dot is drawn rather than
+/// typed as a glyph, so it never falls back to a missing-character box.
+fn swatch_button(ui: &mut egui::Ui, swatch: egui::Color32, label: &str, selected: bool) -> egui::Response {
+    let galley = egui::WidgetText::from(label).into_galley(ui, None, f32::INFINITY, egui::TextStyle::Button);
+    let pad = ui.spacing().button_padding;
+    let dot = (galley.size().y * 0.7).round();
+    let gap = 6.0;
+    let size = egui::vec2(dot + gap + galley.size().x + 2.0 * pad.x, (galley.size().y + 2.0 * pad.y).max(ui.spacing().interact_size.y));
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, label));
+    if ui.is_rect_visible(rect) {
+        let visuals = ui.style().interact_selectable(&response, selected);
+        if selected || response.hovered() || response.has_focus() {
+            ui.painter().rect(
+                rect.expand(visuals.expansion),
+                visuals.corner_radius,
+                visuals.weak_bg_fill,
+                visuals.bg_stroke,
+                egui::StrokeKind::Inside,
+            );
+        }
+        let center = egui::pos2(rect.left() + pad.x + dot / 2.0, rect.center().y);
+        ui.painter().circle(center, dot / 2.0, swatch, egui::Stroke::new(1.0, ui.visuals().weak_text_color()));
+        let text_pos = egui::pos2(rect.left() + pad.x + dot + gap, rect.center().y - galley.size().y / 2.0);
+        ui.painter().galley(text_pos, galley, visuals.text_color());
+    }
+    response
+}
+
 impl Turtle64App {
     pub(super) fn ui_settings(&mut self, ui: &mut egui::Ui) {
         ui.heading(format!("🎨 {}", tr("Appearance")));
@@ -26,7 +55,9 @@ impl Turtle64App {
                         let [r, g, b] = scheme.rgb(self.settings.theme_custom);
                         egui::Color32::from_rgb(r, g, b)
                     };
-                    ui.selectable_value(&mut self.settings.theme_scheme, scheme, egui::RichText::new(format!("● {label}")).color(swatch));
+                    if swatch_button(ui, swatch, label, self.settings.theme_scheme == scheme).clicked() {
+                        self.settings.theme_scheme = scheme;
+                    }
                 }
             });
             ui.end_row();

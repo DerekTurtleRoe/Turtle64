@@ -236,7 +236,7 @@ impl Turtle64App {
             if ui.button(format!("📑 {}", tr("Export combined file…"))).clicked() {
                 self.save_batch_export_combined();
             }
-            if ui.button(format!("🗂 {}", tr("Export one file per ROM…"))).clicked() {
+            if ui.button(format!("📁 {}", tr("Export one file per ROM…"))).clicked() {
                 self.save_batch_export_per_rom();
             }
             if ui.add_enabled(!running && summary.verified > 0, egui::Button::new("🏷 Rename verified to No-Intro names…")).clicked() {
@@ -330,7 +330,7 @@ impl Turtle64App {
                 for p in plans {
                     match &p.action {
                         rename::RenameAction::Rename => {
-                            ui.label(format!("{}  →  {}", p.from.display(), p.to.file_name().unwrap_or_default().to_string_lossy()));
+                            ui.label(format!("{}  ➡  {}", p.from.display(), p.to.file_name().unwrap_or_default().to_string_lossy()));
                         }
                         rename::RenameAction::Conflict(why) => {
                             ui.colored_label(crate::theme::warn(), format!("skip {}: {why}", p.from.display()));

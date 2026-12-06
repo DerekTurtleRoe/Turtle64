@@ -136,7 +136,7 @@ impl Turtle64App {
 
             ui.add_space(8.0);
             if let Some(mfs) = &disk.mfs {
-                egui::CollapsingHeader::new("🗂 MFS Filesystem").default_open(true).show(ui, |ui| {
+                egui::CollapsingHeader::new("📁 MFS Filesystem").default_open(true).show(ui, |ui| {
                     ui.label(format!("Volume: {} — formatted {}", mfs.volname, mfs.format_datetime));
                     ui.label(format!("Renewal counter: {}  •  checksum: 0x{:08X}", mfs.renewal_counter, mfs.checksum));
                     ui.weak("File extraction is best-effort (experimental) — see README for details.");

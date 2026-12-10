@@ -126,7 +126,7 @@ jobs:
           path: manifests
           if-no-files-found: error
 
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         if: github.event_name != 'pull_request' && steps.manifest.outputs.skip == 'false'
         with:
           dotnet-version: 6.0.x
